@@ -38,4 +38,15 @@ $exe = Join-Path $out 'photino-mcp.exe'
 if (-not (Test-Path $exe)) { throw "no executable at $exe" }
 
 "{0}  ({1:N1} MB)" -f $exe, ((Get-Item $exe).Length / 1MB)
-& $exe --tools | Measure-Object -Line | ForEach-Object { "tools advertised: $($_.Lines)" }
+
+# The executable is a WinExe, so PowerShell does not wait for it and a plain pipe would race. Redirect
+# and wait explicitly, which also proves stdout still carries the tool list.
+$probe = Join-Path $out 'tools.txt'
+Start-Process -FilePath $exe -ArgumentList '--tools' -Wait -NoNewWindow `
+    -RedirectStandardOutput $probe | Out-Null
+
+$count = (Get-Content $probe | Measure-Object -Line).Lines
+Remove-Item $probe -ErrorAction SilentlyContinue
+"tools advertised: $count"
+
+if ($count -lt 1) { throw 'the published executable advertised no tools' }

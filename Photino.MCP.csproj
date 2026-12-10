@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <OutputType>Exe</OutputType>
+        <!-- WinExe so Windows never allocates a console: the server talks over inherited stdio pipes
+             and must not flash a terminal window when an MCP client starts it. -->
+        <OutputType>WinExe</OutputType>
         <TargetFramework>net11.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>

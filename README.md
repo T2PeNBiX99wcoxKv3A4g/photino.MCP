@@ -1,11 +1,8 @@
 # Photino.MCP
 
-An MCP server that drives a [Photino.NET](https://github.com/TryPhotino/Photino.NET) desktop
-application from the outside: move, hover, click, right click, double click, drag, scroll, type,
-screenshot — with the user's real mouse and keyboard left alone.
-
-Verified against the official Photino.NET 4.0.16 package as well as the maintained
-[Photino.NET.rs](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.NET.rs) fork.
+An MCP server that drives a [Photino.NET.rs](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.NET.rs)
+desktop application from the outside: move, hover, click, right click, double click, drag, scroll,
+type, screenshot — with the user's real mouse and keyboard left alone.
 
 ## Why this works
 

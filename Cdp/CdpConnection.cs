@@ -88,6 +88,8 @@ public sealed class CdpConnection : ICdpConnection
             writer => JsonSerializer.Serialize(writer, parameters, typeInfo), cancellationToken);
     }
 
+    // writeParameters writes the complete params value (normally one object through the generated
+    // serializer). BuildRequest only supplies the property name, so the two writers never nest.
     private async Task<JsonElement> SendRequestAsync(string method, Action<Utf8JsonWriter>? writeParameters,
         CancellationToken cancellationToken)
     {
@@ -437,9 +439,7 @@ public sealed class CdpConnection : ICdpConnection
             if (writeParameters is not null)
             {
                 writer.WritePropertyName("params");
-                writer.WriteStartObject();
                 writeParameters(writer);
-                writer.WriteEndObject();
             }
 
             writer.WriteEndObject();

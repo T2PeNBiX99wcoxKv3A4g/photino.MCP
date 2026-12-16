@@ -1,5 +1,26 @@
+# Build outputs
 bin/
 obj/
-.vs/
-*.user
+publish/
+artifacts/
+TestResults/
+/packages/
+
+# IDE
 .idea/
+.vscode/
+.vs/
+.junie/
+*.DotSettings*
+*.user
+riderModule.iml
+/_ReSharper.Caches/
+
+# Runtime and local files
+*.log
+nul
+.temp/
+
+# Packages
+*.nupkg
+*.snupkg

@@ -14,4 +14,13 @@
         <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
     </PropertyGroup>
 
+    <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+        <!-- An MCP client starts the server on demand, so keep JIT out of startup: precompile the
+             methods to native code at publish time. Publish supplies the RID for crossgen. -->
+        <PublishReadyToRun>true</PublishReadyToRun>
+        <!-- Smaller single-file payload, matching the reference file manager. Compression only
+             applies when the runtime is bundled. -->
+        <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
+    </PropertyGroup>
+
 </Project>

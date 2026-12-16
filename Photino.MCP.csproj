@@ -17,6 +17,11 @@
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+        <!-- Release publishes as one self-contained executable, which is the shape the release
+             workflow archives for each runtime. publish.ps1 overrides these for its own modes. -->
+        <PublishSingleFile Condition="'$(PublishAot)' != 'true'">true</PublishSingleFile>
+        <SelfContained>true</SelfContained>
+        <IncludeNativeLibrariesForSelfExtract Condition="'$(PublishAot)' != 'true'">true</IncludeNativeLibrariesForSelfExtract>
         <!-- An MCP client starts the server on demand, so keep JIT out of startup: precompile the
              methods to native code at publish time. Publish supplies the RID for crossgen. Native AOT
              already compiles everything ahead of time, so the option only applies to the JIT builds. -->

@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore:
+      - "dev/**"
+      - "dependabot/**"
+    paths-ignore:
+      - "README.md"
+      - "README.*.md"
+      - "scripts/**"
+      - ".gitignore"
+      - "LICENSE*"
+      - ".github/workflows/dependabot-auto-merge.yml"
+      - ".github/**"
+
+permissions:
+  packages: read
+  contents: write
+
+jobs:
+  build:
+    uses: T2PeNBiX99wcoxKv3A4g/Release-Workflows/.github/workflows/csharp_release.yml@main
+    with:
+      project_path: './Photino.MCP.csproj'
+      filename: 'photino-mcp'
+      dotnet_version: '11.0.x'
+      runtimes: '["win-x64", "linux-x64"]'
+      nuget_feed_owner: ${{ github.repository_owner }}
+      version_file_path: './Photino.MCP.csproj'
+    secrets: inherit

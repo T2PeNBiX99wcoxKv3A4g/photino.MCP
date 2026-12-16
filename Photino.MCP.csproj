@@ -10,6 +10,7 @@
         <LangVersion>latest</LangVersion>
         <RootNamespace>Photino.Mcp</RootNamespace>
         <AssemblyName>photino-mcp</AssemblyName>
+        <Version>1.0.0</Version>
         <InvariantGlobalization>true</InvariantGlobalization>
         <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
         <!-- Raw UI Automation vtable calls use function pointers; no COM interop or reflection. -->

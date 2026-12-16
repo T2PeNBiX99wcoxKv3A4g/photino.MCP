@@ -1,8 +1,12 @@
 # Photino.MCP
 
-An MCP server that drives a [Photino.NET.rs](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.NET.rs)
-desktop application from the outside: move, hover, click, right click, double click, drag, scroll,
-type, screenshot — with the user's real mouse and keyboard left alone.
+An MCP server that drives a [Photino.NET](https://github.com/TryPhotino/Photino.NET) desktop
+application from the outside: move, hover, click, right click, double click, drag, scroll, type,
+screenshot — with the user's real mouse and keyboard left alone.
+
+A Photino window is a WebView2 host, so the same server works with both the official Photino.NET and
+the maintained [Photino.NET.rs](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.NET.rs) fork
+(tested with official 4.0.16 and Photino.NET.rs 4.4.12).
 
 ## Why this works
 
@@ -30,10 +34,10 @@ selects 0 characters one way and 40 the other.
 ## Build
 
 ```
-dotnet build -c Release
+dotnet build Photino.MCP.sln -c Release
 ```
 
-The executable is `bin/Release/net11.0/photino-mcp.exe`.
+The executable is `bin/Release/net11.0/win-x64/photino-mcp.exe`.
 
 `.\scripts\publish.ps1` produces a single file in `bin\publish`; add `-Standalone` to bundle the
 runtime with it, or `-Aot` for a native AOT executable that needs no runtime and starts without JIT.

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Photino.Mcp.Cdp;
 
@@ -19,19 +20,24 @@ public interface ICdpConnection : IAsyncDisposable
     /// <summary>Raised for every protocol event that is not a reply to a request.</summary>
     event Action<string, JsonElement>? EventReceived;
 
+    /// <summary>Sends one command without parameters and returns its <c>result</c> element.</summary>
+    /// <exception cref="CdpException">The browser answered with an <c>error</c>.</exception>
+    Task<JsonElement> SendAsync(string method, CancellationToken cancellationToken = default);
+
     /// <summary>
     ///     Sends one command and returns its <c>result</c> element.
     /// </summary>
-    /// <param name="method">The DevTools protocol method, such as <c>Page.reload</c>.</param>
-    /// <param name="writeParameters">Writes the properties of the <c>params</c> object, or null for none.</param>
+    /// <param name="method">The DevTools protocol method, such as <c>Page.navigate</c>.</param>
+    /// <param name="parameters">The <c>params</c> object to serialise.</param>
+    /// <param name="typeInfo">Source-generated metadata for <paramref name="parameters" />.</param>
     /// <param name="cancellationToken">Cancels the wait for the reply.</param>
     /// <remarks>
-    ///     Parameters are written directly by the caller rather than serialised from an arbitrary object:
-    ///     reflection-based JSON serialisation needs runtime code generation, which Native AOT does not
-    ///     have. A callback also keeps the wire names next to the command that uses them.
+    ///     Serialisation takes explicit <see cref="JsonTypeInfo{T}" /> metadata from the source-generated
+    ///     context rather than reflecting over the runtime type, which keeps the call free of runtime
+    ///     code generation under Native AOT.
     /// </remarks>
     /// <exception cref="CdpException">The browser answered with an <c>error</c>.</exception>
-    Task<JsonElement> SendAsync(string method, Action<Utf8JsonWriter>? writeParameters = null,
+    Task<JsonElement> SendAsync<T>(string method, T parameters, JsonTypeInfo<T> typeInfo,
         CancellationToken cancellationToken = default);
 
     /// <summary>Closes the socket. Safe to call twice.</summary>

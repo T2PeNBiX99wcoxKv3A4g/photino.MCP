@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Photino.Mcp.Cdp;
 
@@ -76,8 +77,19 @@ public sealed class CdpConnection : ICdpConnection
     /// <exception cref="CdpException">
     ///     The browser rejected the command, the socket is unusable, or no answer arrived in time.
     /// </exception>
-    public async Task<JsonElement> SendAsync(string method, Action<Utf8JsonWriter>? writeParameters = null,
+    public Task<JsonElement> SendAsync(string method, CancellationToken cancellationToken = default) =>
+        SendRequestAsync(method, null, cancellationToken);
+
+    public Task<JsonElement> SendAsync<T>(string method, T parameters, JsonTypeInfo<T> typeInfo,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        return SendRequestAsync(method,
+            writer => JsonSerializer.Serialize(writer, parameters, typeInfo), cancellationToken);
+    }
+
+    private async Task<JsonElement> SendRequestAsync(string method, Action<Utf8JsonWriter>? writeParameters,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         if (Volatile.Read(ref _closed) != 0)

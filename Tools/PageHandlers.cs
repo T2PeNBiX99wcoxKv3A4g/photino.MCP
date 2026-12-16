@@ -96,8 +96,8 @@ internal static class PageHandlers
         var timeout = Timeout(args, 15000);
 
         await session.EvaluateTextAsync($"window.{DocumentMarker} = true", cancellationToken);
-        await session.Attached.SendAsync("Page.reload", writer => writer.WriteBoolean("ignoreCache", ignoreCache),
-            cancellationToken);
+        await session.Attached.SendAsync("Page.reload", new ReloadParameters(ignoreCache),
+            CdpJsonContext.Default.ReloadParameters, cancellationToken);
 
         var deadline = DateTime.UtcNow + timeout;
         var stopwatch = Stopwatch.StartNew();
@@ -472,11 +472,12 @@ internal static class PageHandlers
         args.String(name) is { Length: > 0 } text ? text : null;
 
     /// <summary>
-    ///     Turns a caller's string into a JavaScript literal through <see cref="JsonEncodedText" />, so a
-    ///     selector containing a quote stays a string and cannot end the expression early.
+    ///     Turns a caller's string into a JavaScript literal through the source-generated string
+    ///     serializer, so a selector containing a quote stays a string and cannot end the expression
+    ///     early.
     /// </summary>
     internal static string ScriptLiteral(string? value) =>
-        value is null ? "null" : "\"" + JsonEncodedText.Encode(value) + "\"";
+        value is null ? "null" : JsonSerializer.Serialize(value, CdpJsonContext.Default.String);
 
     /// <summary>Formats an integer so it can be pasted into a script without a locale in the way.</summary>
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);

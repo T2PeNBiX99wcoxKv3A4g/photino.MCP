@@ -290,12 +290,9 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
 
     private async Task<ToolCallResult> PageShotAsync(CancellationToken cancellationToken)
     {
-        var result = await _session.Attached.SendAsync("Page.captureScreenshot", writer =>
-        {
-            writer.WriteString("format", "png");
-            writer.WriteBoolean("fromSurface", true);
-            writer.WriteBoolean("captureBeyondViewport", false);
-        }, cancellationToken);
+        var result = await _session.Attached.SendAsync("Page.captureScreenshot",
+            new CaptureScreenshotParameters(), CdpJsonContext.Default.CaptureScreenshotParameters,
+            cancellationToken);
 
         var base64 = result.GetProperty("data").GetString()
                      ?? throw new CdpException("the screenshot reply carried no data.");

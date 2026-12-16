@@ -37,8 +37,8 @@ The executable is `bin/Release/net11.0/photino-mcp.exe`.
 
 `.\scripts\publish.ps1` produces a single file in `bin\publish`; add `-Standalone` to bundle the
 runtime with it, or `-Aot` for a native AOT executable that needs no runtime and starts without JIT.
-The AOT build uses no reflection: CDP parameters are written directly and UI Automation is called
-through raw COM vtables.
+The AOT build uses no reflection: CDP parameters are serialised through a System.Text.Json
+source-generated context and UI Automation is called through raw COM vtables.
 
 ## Register with an MCP client
 

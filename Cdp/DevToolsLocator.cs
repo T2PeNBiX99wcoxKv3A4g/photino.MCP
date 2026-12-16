@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -169,7 +170,7 @@ public static class DevToolsLocator
         while (true)
         {
             var port = await FindPortForProcessTreeAsync(rootProcessId, cancellationToken).ConfigureAwait(false);
-            if (port is not null)
+            if (port is not null && await IsDevToolsEndpointAsync(port.Value, cancellationToken).ConfigureAwait(false))
                 return port;
 
             var remaining = timeout - Stopwatch.GetElapsedTime(started);
@@ -421,14 +422,11 @@ public static class DevToolsLocator
     {
         try
         {
-            return Process.GetProcessById(processId).ProcessName
-                .StartsWith("msedgewebview2", StringComparison.OrdinalIgnoreCase);
+            using var process = Process.GetProcessById(processId);
+            return process.ProcessName.StartsWith("msedgewebview2", StringComparison.OrdinalIgnoreCase);
         }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-        catch (InvalidOperationException)
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException
+                                              or Win32Exception)
         {
             return false;
         }
@@ -454,7 +452,20 @@ public static class DevToolsLocator
             if (fields.Length < 5)
                 continue;
 
-            if (!string.Equals(fields[^2], "LISTENING", StringComparison.OrdinalIgnoreCase))
+            // netstat translates the state name on localized Windows; a listening TCP row is also the
+            // one whose foreign endpoint is port zero (0.0.0.0:0 / [::]:0), which is locale-neutral.
+            var listening = string.Equals(fields[^2], "LISTENING", StringComparison.OrdinalIgnoreCase);
+            if (!listening)
+            {
+                var foreign = fields[2];
+                var foreignColon = foreign.LastIndexOf(':');
+                listening = foreignColon >= 0
+                            && int.TryParse(foreign[(foreignColon + 1)..], NumberStyles.Integer,
+                                CultureInfo.InvariantCulture, out var foreignPort)
+                            && foreignPort == 0;
+            }
+
+            if (!listening)
                 continue;
 
             if (!int.TryParse(fields[^1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid))
@@ -480,8 +491,9 @@ public static class DevToolsLocator
     /// </summary>
     private static bool IsLoopback(string host) => host switch
     {
-        LoopbackHost or "localhost" or "::1" or "[::1]" or "::" or "[::]" => true,
+        LoopbackHost or "localhost" or "::1" or "[::1]" or "::" or "[::]" or "0.0.0.0" => true,
         _ => host.StartsWith("127.", StringComparison.Ordinal)
+             || host.StartsWith("[::ffff:127.", StringComparison.OrdinalIgnoreCase)
     };
 
     private static string? ReadString(JsonElement element, string property) =>

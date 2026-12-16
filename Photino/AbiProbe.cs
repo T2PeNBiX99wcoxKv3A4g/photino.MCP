@@ -8,12 +8,14 @@ namespace Photino.Mcp.Photino;
 /// <param name="AbiVersion">The value of <c>Photino_AbiVersion()</c>, or null when the export is absent.</param>
 /// <param name="WindowRecordSize">The record size the library accepts, or null when it predates the handshake.</param>
 /// <param name="ApplicationRecordSize">The application record size, or null.</param>
+/// <param name="LoadError">The Win32 error when the library exists but could not be loaded, or null.</param>
 public sealed record AbiReport(
     string Path,
     long SizeBytes,
     uint? AbiVersion,
     nuint? WindowRecordSize,
-    nuint? ApplicationRecordSize)
+    nuint? ApplicationRecordSize,
+    int? LoadError = null)
 {
     /// <summary>
     ///     The record size and ABI version Photino.NET 4.4.x marshals. The pair moves together: a
@@ -36,6 +38,11 @@ public sealed record AbiReport(
     /// <summary>A one-line verdict for a tool result.</summary>
     public string Describe()
     {
+        if (LoadError is { } error)
+            return $"{System.IO.Path.GetFileName(Path)} ({SizeBytes:N0} bytes): the library could not be loaded "
+                   + $"(Win32 error {error}). It may target a different architecture or be missing a dependency, "
+                   + "so its ABI cannot be read.";
+
         if (!HasHandshake)
             return $"{System.IO.Path.GetFileName(Path)} ({SizeBytes:N0} bytes): no ABI handshake exports. "
                    + "This build predates Photino_AbiVersion and cannot host a current Photino.NET window.";
@@ -84,7 +91,7 @@ public static class AbiProbe
         var module = LoadLibraryW(full);
 
         if (module == nint.Zero)
-            return new(full, size, null, null, null);
+            return new(full, size, null, null, null, Marshal.GetLastWin32Error());
 
         try
         {

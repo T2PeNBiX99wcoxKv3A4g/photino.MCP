@@ -108,7 +108,7 @@ page_shot         { }
 | `page_text`                         | The visible text of an element, or of the body                                |
 | `page_navigate` / `page_reload`     | Go to a URL, or reload and wait for the document                              |
 | `wait_for`                          | Poll a selector or an expression until it is true                             |
-| `select_text`                       | Select a range of an element's text (see the note below)                      |
+| `select_text`                       | Select a range of an element's text                                           |
 | `page_shot`                         | PNG of the page, even when the window is covered                              |
 | `native_windows`                    | Top-level windows of the app, including ones outside the webview              |
 | `native_find` / `native_click`      | Find and invoke a native control through UI Automation                        |
@@ -123,7 +123,7 @@ double click, drag, wheel, drag-to-select and a word selection by double click. 
 every event arrived with `isTrusted` true, that the drag produced a trajectory and ended in the drop
 zone, that the wheel scrolled, that both selection paths selected something, and that the operating
 system cursor is exactly where it was before. The page is restored afterwards unless `restore` is
-false.
+false or `keepTestPage` is true.
 
 This is the tool to run first on a new machine, and the one to quote when someone asks whether a test
 can run while they keep using the computer.

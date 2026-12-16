@@ -249,10 +249,11 @@ internal static class PageHandlers
 
         while (DateTime.UtcNow < deadline)
         {
-            var json = await EvaluateJsonAsync(session, script, cancellationToken);
-
-            using (var document = JsonDocument.Parse(json))
+            try
             {
+                var json = await EvaluateJsonAsync(session, script, cancellationToken);
+
+                using var document = JsonDocument.Parse(json);
                 var root = document.RootElement;
 
                 lastError = root.TryGetProperty("error", out var failure) && failure.ValueKind == JsonValueKind.String
@@ -264,6 +265,10 @@ internal static class PageHandlers
                     satisfied = true;
                     break;
                 }
+            }
+            catch (CdpException)
+            {
+                // A navigation or document replacement can destroy the execution context mid-poll.
             }
 
             await Task.Delay(poll, cancellationToken);
@@ -419,8 +424,15 @@ internal static class PageHandlers
 
         while (DateTime.UtcNow < deadline)
         {
-            replaced = await session.EvaluateTextAsync(
-                $"typeof window.{DocumentMarker} === 'undefined'", cancellationToken) is "true";
+            try
+            {
+                replaced = await session.EvaluateTextAsync(
+                    $"typeof window.{DocumentMarker} === 'undefined'", cancellationToken) is "true";
+            }
+            catch (CdpException)
+            {
+                replaced = false;
+            }
 
             health = await session.HealthAsync(cancellationToken);
 

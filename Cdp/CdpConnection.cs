@@ -110,7 +110,13 @@ public sealed class CdpConnection : ICdpConnection
             // Closing can happen between the check above and the registration; without this the call
             // would sit until the timeout instead of reporting that the socket is gone.
             if (Volatile.Read(ref _closed) != 0)
+            {
+                _pending.TryRemove(id, out _);
+                _ = pending.Task.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
                 throw new CdpException($"Could not send '{method}': {SocketClosedMessage}.");
+            }
 
             await SendFrameAsync(payload, deadline.Token).ConfigureAwait(false);
             return await pending.Task.WaitAsync(deadline.Token).ConfigureAwait(false);

@@ -130,10 +130,9 @@ internal static class ToolCatalog
                       "properties": {
                         "from": { "type": "object", "properties": { "x": { "type": "number" }, "y": { "type": "number" } }, "required": ["x", "y"] },
                         "to":   { "type": "object", "properties": { "x": { "type": "number" }, "y": { "type": "number" } }, "required": ["x", "y"] },
-                        "button": { "type": "string", "enum": ["left", "middle", "right"], "default": "left" },
+                        "button": { "type": "string", "enum": ["left", "middle", "right", "back", "forward"], "default": "left" },
                         "steps": { "type": "integer", "description": "Intermediate movements. Default 8.", "default": 8 },
-                        "stepDelayMs": { "type": "integer", "default": 16 },
-                        {{Modifiers}} },
+                        "stepDelayMs": { "type": "integer", "default": 16 } },
                       "required": ["from", "to"] }
                     """)),
 
@@ -190,7 +189,7 @@ internal static class ToolCatalog
                     { "type": "object",
                       "properties": {
                         "selector": { "type": "string" },
-                        "button": { "type": "string", "enum": ["left", "middle", "right"], "default": "left" },
+                        "button": { "type": "string", "enum": ["left", "middle", "right", "back", "forward"], "default": "left" },
                         "clickCount": { "type": "integer", "default": 1 },
                         {{Modifiers}} },
                       "required": ["selector"] }
@@ -322,7 +321,8 @@ internal static class ToolCatalog
                     "properties": {
                       "action": { "type": "string", "enum": ["list", "click"], "default": "list" },
                       "index": { "type": "integer", "description": "Menu item index for action=click." },
-                      "text": { "type": "string", "description": "Menu item text for action=click; wins over index." } },
+                      "text": { "type": "string", "description": "Menu item text for action=click; wins over index." },
+                      "processId": { "type": "integer", "description": "Process owning the menu, when it cannot be guessed." } },
                     "required": [] }
                   """)),
 
@@ -341,7 +341,7 @@ internal static class ToolCatalog
             + "page, performs hover, click, right click, double click, drag, wheel, drag-to-select and a "
             + "word selection by double click, checks that every event arrived with isTrusted true, and "
             + "reports whether the operating system cursor moved. Restores the original page afterwards "
-            + "unless restore is false.",
+            + "unless restore is false or keepTestPage is true.",
             Parse("""
                   { "type": "object",
                     "properties": {

@@ -26,6 +26,8 @@ public sealed record AttachResult(CdpTarget Target, string? BrowserVersion, Page
 /// </remarks>
 public sealed class PhotinoSession : IAsyncDisposable
 {
+    private const string NavigationMarker = "__photinoMcpNavigationMarker";
+
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>The target currently driven by the tools, or null before the first attach.</summary>
@@ -78,6 +80,8 @@ public sealed class PhotinoSession : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executablePath);
+        if (requestedPort is < 0 or > 65535)
+            throw new ArgumentOutOfRangeException(nameof(requestedPort), "The DevTools port must be 0 or 1..65535.");
 
         if (!File.Exists(executablePath))
             throw new FileNotFoundException($"the executable was not found: {executablePath}");
@@ -150,8 +154,9 @@ public sealed class PhotinoSession : IAsyncDisposable
         {
             try
             {
-                while (await reader.ReadLineAsync().ConfigureAwait(false) is { Length: > 0 } line)
-                    Console.Error.WriteLine($"[photino-mcp] launched app {stream}: {line}");
+                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+                    if (line.Length > 0)
+                        Console.Error.WriteLine($"[photino-mcp] launched app {stream}: {line}");
             }
             catch (Exception exception) when (exception is IOException or ObjectDisposedException)
             {
@@ -205,27 +210,41 @@ public sealed class PhotinoSession : IAsyncDisposable
             await CloseCurrentAsync();
 
             var connection = await CdpConnection.ConnectAsync(target, cancellationToken);
-            var browserVersion = await DevToolsLocator.GetBrowserVersionAsync(port, cancellationToken);
 
-            Connection = connection;
-            Input = new MouseAndKeyboard(connection);
-            Target = target;
-            BrowserVersion = browserVersion;
-            AttachedProcessId = await DevToolsLocator.FindApplicationProcessAsync(port, cancellationToken);
-
-            var health = await HealthAsync(cancellationToken);
-
-            var warning = health switch
+            try
             {
-                null => "The page did not answer a readiness check; it may still be loading.",
-                { IsErrorPage: true } => "The target is showing the browser's own error page, not the "
-                                         + "application's UI. In a debug build that usually means the UI dev server "
-                                         + "(for example Vite on port 3100) is not running.",
-                { NodeCount: < 10 } => "The page has very few elements; it may not have finished loading.",
-                _ => null
-            };
+                var browserVersion = await DevToolsLocator.GetBrowserVersionAsync(port, cancellationToken);
+                var attachedProcessId = await DevToolsLocator.FindApplicationProcessAsync(port, cancellationToken);
 
-            return new(target, browserVersion, health, warning);
+                Connection = connection;
+                Input = new MouseAndKeyboard(connection);
+                Target = target;
+                BrowserVersion = browserVersion;
+                AttachedProcessId = attachedProcessId;
+
+                var health = await HealthAsync(cancellationToken);
+
+                var warning = health switch
+                {
+                    null => "The page did not answer a readiness check; it may still be loading.",
+                    { IsErrorPage: true } => "The target is showing the browser's own error page, not the "
+                                             + "application's UI. In a debug build that usually means the UI dev server "
+                                             + "(for example Vite on port 3100) is not running.",
+                    { NodeCount: < 10 } => "The page has very few elements; it may not have finished loading.",
+                    _ => null
+                };
+
+                return new(target, browserVersion, health, warning);
+            }
+            catch
+            {
+                if (ReferenceEquals(Connection, connection))
+                    await CloseCurrentAsync();
+                else
+                    await connection.DisposeAsync();
+
+                throw;
+            }
         }
         finally
         {
@@ -304,6 +323,9 @@ public sealed class PhotinoSession : IAsyncDisposable
     /// <summary>Navigates the target and waits for the new document to finish loading.</summary>
     public async Task<bool> NavigateAsync(string url, TimeSpan timeout, CancellationToken cancellationToken)
     {
+        var previous = await HealthAsync(cancellationToken);
+        await EvaluateTextAsync($"window.{NavigationMarker} = true", cancellationToken);
+
         await Attached.SendAsync("Page.navigate", new NavigateParameters(url),
             CdpJsonContext.Default.NavigateParameters, cancellationToken);
 
@@ -311,9 +333,24 @@ public sealed class PhotinoSession : IAsyncDisposable
 
         while (DateTime.UtcNow < deadline)
         {
-            var health = await HealthAsync(cancellationToken);
+            var replaced = false;
 
-            if (health is { ReadyState: "complete" })
+            try
+            {
+                replaced = await EvaluateTextAsync($"typeof window.{NavigationMarker} === 'undefined'",
+                    cancellationToken) is "true";
+            }
+            catch (CdpException)
+            {
+                // A context destroyed by the navigation commit answers this poll with an error; keep polling.
+            }
+
+            var health = await HealthAsync(cancellationToken);
+            var moved = replaced
+                        || previous is { Href.Length: > 0 } && health is { Href.Length: > 0 }
+                                                           && health.Href != previous.Href;
+
+            if (moved && health is { ReadyState: "complete" })
                 return true;
 
             await Task.Delay(100, cancellationToken);

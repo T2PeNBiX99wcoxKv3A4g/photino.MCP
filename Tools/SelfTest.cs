@@ -21,17 +21,35 @@ public sealed partial class PhotinoToolHost
     {
         var restore = args.Flag("restore", true);
         var keepTestPage = args.Flag("keepTestPage", false);
-        var input = _session.AttachedInput;
-
-        var cursorBefore = CursorProbe.Position();
         var originalUrl = (await _session.HealthAsync(cancellationToken))?.Href;
-
         var dataUrl = "data:text/html;charset=utf-8," + Uri.EscapeDataString(TestPage.Html);
 
         if (!await _session.NavigateAsync(dataUrl, TimeSpan.FromSeconds(15), cancellationToken))
             return ToolCallResult.Error(
                 "the test page did not finish loading. A data: URL can be blocked by the application; "
                 + "run the self test against a window that allows it, or drive page_eval by hand.");
+
+        try
+        {
+            return await RunSelfTestPageAsync(cancellationToken);
+        }
+        finally
+        {
+            if (keepTestPage is false)
+            {
+                using var restoreTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                if (restore && originalUrl is { Length: > 0 } url)
+                    await _session.NavigateAsync(url, TimeSpan.FromSeconds(15), restoreTimeout.Token);
+                else
+                    await _session.EvaluateTextAsync(TestPage.ResetExpression, restoreTimeout.Token);
+            }
+        }
+    }
+
+    private async Task<ToolCallResult> RunSelfTestPageAsync(CancellationToken cancellationToken)
+    {
+        var input = _session.AttachedInput;
+        var cursorBefore = CursorProbe.Position();
 
         await _session.EvaluateTextAsync(TestPage.RecorderScript, cancellationToken);
 
@@ -144,14 +162,6 @@ public sealed partial class PhotinoToolHost
         var text = report.Text + Environment.NewLine
                                + $"selection probe: {probe} (mid-drag {midDragLength ?? "?"}, drag release {dragSelection ?? "?"}, "
                                + $"double click {selectionLength ?? "?"})";
-
-        if (keepTestPage is false)
-        {
-            if (restore && originalUrl is { Length: > 0 } url)
-                await _session.NavigateAsync(url, TimeSpan.FromSeconds(15), cancellationToken);
-            else
-                await _session.EvaluateTextAsync(TestPage.ResetExpression, cancellationToken);
-        }
 
         return report.Passed
             ? ToolCallResult.Text(text)

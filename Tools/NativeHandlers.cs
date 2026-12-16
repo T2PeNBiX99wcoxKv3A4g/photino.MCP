@@ -74,7 +74,10 @@ internal static class NativeHandlers
         CancellationToken cancellationToken)
     {
         var query = Query(session, args);
-        var index = Math.Max(0, args.Integer("index", 0));
+        var index = args.Integer("index", 0);
+        if (index < 0)
+            return ToolCallResult.Error("'index' must not be negative.");
+
         var found = await FindEnoughAsync(query, index, cancellationToken);
 
         try
@@ -299,6 +302,12 @@ internal static class NativeHandlers
                 + "one that acts on the id TrackPopupMenu returns does - then nothing ran, and native_menu "
                 + "cannot tell the difference from here. Verify the effect before relying on it.");
 
+        if (posted.Ok)
+            return ToolCallResult.Error(
+                $"'{item.Text}' was posted through {posted.Route}: {posted.Detail} The menu is still open and "
+                + "did not close on Escape. No other route was tried, because posting the command and then "
+                + "pressing keys could run the action twice. Press Escape in the application to close it.");
+
         // Route (b): keyboard navigation, for a menu that could not be given a command at all.
         var keys = NativePopupMenu.PressKeys(menuWindow, items, chosen);
 
@@ -343,6 +352,9 @@ internal static class NativeHandlers
                     + " either. Call native_menu action=list to see what the menu does expose.");
 
             var index = byText ? 0 : requestedIndex;
+
+            if (index < 0)
+                return ToolCallResult.Error("'index' must not be negative.");
 
             if (index >= found.Controls.Count)
                 return ToolCallResult.Error(

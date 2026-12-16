@@ -125,6 +125,8 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
     {
         var executable = args.RequiredString("executablePath");
         var port = args.Integer("port", 0);
+        if (port is < 0 or > 65535)
+            throw new ToolException("'port' must be 0 (let the browser choose) or between 1 and 65535.");
 
         var arguments = args.Root.TryGetProperty("arguments", out var list) && list.ValueKind == JsonValueKind.Array
             ? list.EnumerateArray().Select(item => item.GetString() ?? "").ToArray()
@@ -354,14 +356,17 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
                        (() => {
                            const element = document.querySelector({{PageHandlers.ScriptLiteral(selector)}});
                            if (!element) return JSON.stringify({ found: false, selector: {{PageHandlers.ScriptLiteral(selector)}} });
-                           element.scrollIntoView({ block: 'center', inline: 'center' });
+                           element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
                            const rect = element.getBoundingClientRect();
                            const x = rect.left + rect.width / 2;
                            const y = rect.top + rect.height / 2;
+                           const inView = x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight;
                            const top = document.elementFromPoint(x, y);
-                           const covers = top && top !== element && !element.contains(top) && !top.contains(element)
-                               ? (top.id ? '#' + top.id : top.tagName.toLowerCase())
-                               : '';
+                           const covers = rect.width <= 0 || rect.height <= 0 ? 'zero-size element'
+                               : !inView ? 'outside viewport'
+                               : top && top !== element && !element.contains(top) && !top.contains(element)
+                                   ? (top.id ? '#' + top.id : top.tagName.toLowerCase())
+                                   : '';
                            return JSON.stringify({
                                found: true,
                                selector: {{PageHandlers.ScriptLiteral(selector)}},

@@ -745,6 +745,9 @@ internal static class NativeAutomation
             }
             catch (Exception exception) when (exception is COMException or InvalidCastException)
             {
+                foreach (var match in matches)
+                    match.Dispose();
+
                 return new([], visited, truncated,
                     "UI Automation refused the search: " + exception.Message);
             }
@@ -768,79 +771,87 @@ internal static class NativeAutomation
         var stack = new Stack<(UiaElement Element, int Depth)>();
         stack.Push((root, 0));
 
-        while (stack.Count > 0)
+        try
         {
-            var (element, depth) = stack.Pop();
-            var keep = false;
-
-            try
+            while (stack.Count > 0)
             {
-                if (visited >= MaxVisited)
+                var (element, depth) = stack.Pop();
+                var keep = false;
+
+                try
                 {
-                    truncated = true;
-                    return;
-                }
-
-                visited++;
-
-                if (QuickLook(element) is not { } look)
-                    continue;
-
-                if (Matches(query, look))
-                {
-                    matches.Add(new(element, Describe(element, look)));
-                    keep = true;
-
-                    if (matches.Count >= 50)
+                    if (visited >= MaxVisited)
                     {
                         truncated = true;
                         return;
                     }
-                }
 
-                if (keep || depth >= MaxDepth || look.ControlType == DocumentControlType)
-                    continue;
+                    visited++;
 
-                UiaElementArray children;
+                    if (QuickLook(element) is not { } look)
+                        continue;
 
-                try
-                {
-                    children = element.FindAll(TreeScopeChildren, condition);
-                }
-                catch (COMException)
-                {
-                    continue;
-                }
+                    if (Matches(query, look))
+                    {
+                        matches.Add(new(element, Describe(element, look)));
+                        keep = true;
 
-                using (children)
-                {
-                    var count = 0;
+                        if (matches.Count >= 50)
+                        {
+                            truncated = true;
+                            return;
+                        }
+                    }
+
+                    if (depth >= MaxDepth || look.ControlType == DocumentControlType)
+                        continue;
+
+                    UiaElementArray children;
 
                     try
                     {
-                        count = children.Length;
+                        children = element.FindAll(TreeScopeChildren, condition);
                     }
                     catch (COMException)
                     {
-                        count = 0;
+                        continue;
                     }
 
-                    for (var index = count - 1; index >= 0; index--)
+                    using (children)
+                    {
+                        var count = 0;
+
                         try
                         {
-                            stack.Push((children.GetElement(index), depth + 1));
+                            count = children.Length;
                         }
                         catch (COMException)
                         {
-                            // A child that vanished between the enumeration and the read is skipped.
+                            count = 0;
                         }
+
+                        for (var index = count - 1; index >= 0; index--)
+                            try
+                            {
+                                stack.Push((children.GetElement(index), depth + 1));
+                            }
+                            catch (COMException)
+                            {
+                                // A child that vanished between the enumeration and the read is skipped.
+                            }
+                    }
+                }
+                finally
+                {
+                    if (!keep)
+                        element.Dispose();
                 }
             }
-            finally
-            {
-                if (!keep)
-                    element.Dispose();
-            }
+        }
+        finally
+        {
+            while (stack.Count > 0)
+                stack.Pop().Element.Dispose();
         }
     }
 
@@ -1284,8 +1295,18 @@ internal sealed unsafe class UiaElement(nint pointer) : ComObject(pointer)
         var interfaceId = iid;
         var hr = ((delegate* unmanaged[Stdcall]<nint, int, Guid*, nint*, int>)Com.Slot(Pointer,
             GetCurrentPatternAsMember))(Pointer, patternId, &interfaceId, &result);
+
+        if (hr < 0)
+        {
+            if (result != 0)
+                Com.Release(result);
+
+            pattern = 0;
+            return false;
+        }
+
         pattern = result;
-        return hr >= 0 && result != 0;
+        return result != 0;
     }
 
     private int GetInt(int member)

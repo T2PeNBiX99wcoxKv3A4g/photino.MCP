@@ -1,7 +1,8 @@
 # Publishes photino-mcp as one executable.
 #
 #   .\publish.ps1              -> bin\publish\photino-mcp.exe, needs the .NET 11 runtime
-#   .\publish.ps1 -Standalone  -> the same, with the runtime bundled (~70 MB)
+#   .\publish.ps1 -Standalone  -> the same, with the runtime bundled (ReadyToRun)
+#   .\publish.ps1 -Aot         -> native AOT executable, no runtime needed (~6 MB)
 #
 # A single file matters here because the MCP client stores one path in its configuration, and a
 # folder of loose assemblies would make that path depend on the build layout.
@@ -9,26 +10,35 @@
 [CmdletBinding()]
 param(
     [switch]$Standalone,
+    [switch]$Aot,
     [string]$Runtime = 'win-x64',
     [string]$Output = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Aot -and $Standalone) { throw '-Aot already includes the runtime; use -Aot or -Standalone, not both.' }
+
 $root = Split-Path -Parent $PSScriptRoot
 $out = if ($Output) { $Output } else { Join-Path $root 'bin\publish' }
+$selfContained = $Standalone -or $Aot
 
 $arguments = @(
     'publish', (Join-Path $root 'Photino.MCP.csproj'),
     '-c', 'Release',
     '-r', $Runtime,
     '-o', $out,
-    '-p:PublishSingleFile=true',
-    '-p:IncludeNativeLibrariesForSelfExtract=true',
-    "-p:SelfContained=$($Standalone.IsPresent.ToString().ToLowerInvariant())",
+    "-p:SelfContained=$($selfContained.ToString().ToLowerInvariant())",
     '--nologo'
 )
 
-if ($Standalone) { $arguments += '-p:PublishTrimmed=false' }
+if ($Aot) {
+    $arguments += '-p:PublishAot=true'
+}
+else {
+    $arguments += '-p:PublishSingleFile=true'
+    $arguments += '-p:IncludeNativeLibrariesForSelfExtract=true'
+    if ($Standalone) { $arguments += '-p:PublishTrimmed=false' }
+}
 
 & dotnet @arguments
 

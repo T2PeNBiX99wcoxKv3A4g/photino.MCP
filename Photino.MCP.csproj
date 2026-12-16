@@ -12,15 +12,34 @@
         <AssemblyName>photino-mcp</AssemblyName>
         <InvariantGlobalization>true</InvariantGlobalization>
         <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+        <!-- Raw UI Automation vtable calls use function pointers; no COM interop or reflection. -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(Configuration)' == 'Release'">
         <!-- An MCP client starts the server on demand, so keep JIT out of startup: precompile the
-             methods to native code at publish time. Publish supplies the RID for crossgen. -->
-        <PublishReadyToRun>true</PublishReadyToRun>
+             methods to native code at publish time. Publish supplies the RID for crossgen. Native AOT
+             already compiles everything ahead of time, so the option only applies to the JIT builds. -->
+        <PublishReadyToRun Condition="'$(PublishAot)' != 'true'">true</PublishReadyToRun>
         <!-- Smaller single-file payload, matching the reference file manager. Compression only
-             applies when the runtime is bundled. -->
-        <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
+             applies when the runtime is bundled into a managed single-file bundle. -->
+        <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true' and '$(PublishAot)' != 'true'">true</EnableCompressionInSingleFile>
     </PropertyGroup>
+
+    <!-- The server reports its informational version (including the source revision) in initialize.
+         Writing it into a source file keeps that lookup compile-time instead of reading assembly
+         attributes through reflection, which Native AOT does not require. -->
+    <Target Name="GenerateBuildInfo" BeforeTargets="BeforeCompile"
+            DependsOnTargets="PrepareForBuild;AddSourceRevisionToInformationalVersion">
+        <PropertyGroup Condition="'$(InformationalVersion)' == ''">
+            <InformationalVersion>$(Version)</InformationalVersion>
+        </PropertyGroup>
+        <WriteLinesToFile File="$(IntermediateOutputPath)BuildInfo.g.cs"
+                          Lines="namespace Photino.Mcp.Mcp%3B internal static class BuildInfo { internal const string InformationalVersion = &quot;$(InformationalVersion)&quot;%3B }"
+                          Overwrite="true" WriteOnlyWhenDifferent="true" />
+        <ItemGroup>
+            <Compile Include="$(IntermediateOutputPath)BuildInfo.g.cs" />
+        </ItemGroup>
+    </Target>
 
 </Project>

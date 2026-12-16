@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -332,8 +331,8 @@ internal static class NativeWindows
             BoundsOf(handle),
             processes.TryGetValue(processId, out var row) && row.ExeFile.Length > 0 ? row.ExeFile : "?");
 
-    // DllImport rather than LibraryImport throughout this project: the source generator emits unsafe
-    // code and the project does not enable unsafe compilation.
+    // DllImport keeps the export declarations next to their callers; unsafe code is confined to the
+    // UI Automation vtable calls at the bottom of this file.
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumWindows(EnumWindowsProc callback, nint parameter);
@@ -519,28 +518,16 @@ internal sealed record NativeControlInfo(
 ///     needs to invoke it and then released: a search that keeps thousands of those alive would hold the
 ///     target's UI thread hostage.
 /// </remarks>
-internal sealed class NativeControl(IUIAutomationElement element, NativeControlInfo info) : IDisposable
+internal sealed class NativeControl(UiaElement element, NativeControlInfo info) : IDisposable
 {
     /// <summary>The provider element itself.</summary>
-    internal IUIAutomationElement Element { get; } = element;
+    internal UiaElement Element { get; } = element;
 
     /// <summary>What was read from it.</summary>
     internal NativeControlInfo Info { get; } = info;
 
     /// <inheritdoc />
-    public void Dispose()
-    {
-        try
-        {
-            if (Marshal.IsComObject(Element))
-                Marshal.FinalReleaseComObject(Element);
-        }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException
-                                              or InvalidComObjectException)
-        {
-            // A provider that already disappeared has nothing left to release.
-        }
-    }
+    public void Dispose() => Element.Dispose();
 }
 
 /// <summary>What to look for in the UI Automation tree.</summary>
@@ -659,30 +646,44 @@ internal static class NativeAutomation
     {
         var tried = new List<string>();
 
-        if (TryPattern<IUIAutomationInvokePattern>(control.Element, InvokePatternId, out var invoke))
+        if (control.Element.TryGetPattern(InvokePatternId, UiaInvokePattern.Iid, out var invoke))
             try
             {
-                invoke.Invoke();
-                return new(true, "UI Automation Invoke pattern",
-                    "'" + control.Info.Name + "' was invoked through the UI Automation Invoke pattern.");
+                try
+                {
+                    UiaInvokePattern.Invoke(invoke);
+                    return new(true, "UI Automation Invoke pattern",
+                        "'" + control.Info.Name + "' was invoked through the UI Automation Invoke pattern.");
+                }
+                catch (COMException exception)
+                {
+                    tried.Add($"the Invoke pattern failed ({exception.HResult:X8}: {exception.Message})");
+                }
             }
-            catch (COMException exception)
+            finally
             {
-                tried.Add($"the Invoke pattern failed ({exception.HResult:X8}: {exception.Message})");
+                Com.Release(invoke);
             }
         else
             tried.Add("it exposes no Invoke pattern");
 
-        if (TryPattern<IUIAutomationLegacyAccessiblePattern>(control.Element, LegacyAccessiblePatternId, out var legacy))
+        if (control.Element.TryGetPattern(LegacyAccessiblePatternId, UiaLegacyAccessiblePattern.Iid, out var legacy))
             try
             {
-                legacy.DoDefaultAction();
-                return new(true, "LegacyIAccessible.DoDefaultAction",
-                    "'" + control.Info.Name + "' was invoked through LegacyIAccessible.DoDefaultAction.");
+                try
+                {
+                    UiaLegacyAccessiblePattern.DoDefaultAction(legacy);
+                    return new(true, "LegacyIAccessible.DoDefaultAction",
+                        "'" + control.Info.Name + "' was invoked through LegacyIAccessible.DoDefaultAction.");
+                }
+                catch (COMException exception)
+                {
+                    tried.Add($"LegacyIAccessible.DoDefaultAction failed ({exception.HResult:X8}: {exception.Message})");
+                }
             }
-            catch (COMException exception)
+            finally
             {
-                tried.Add($"LegacyIAccessible.DoDefaultAction failed ({exception.HResult:X8}: {exception.Message})");
+                Com.Release(legacy);
             }
         else
             tried.Add("it exposes no LegacyIAccessible pattern");
@@ -695,18 +696,11 @@ internal static class NativeAutomation
     /// <summary>Reads the tree of the windows in scope and keeps the elements that match.</summary>
     private static NativeSearchResult Scan(NativeQuery query, IReadOnlyList<nint>? windows = null)
     {
-        IUIAutomation automation;
+        UiaAutomation automation;
 
         try
         {
-            var type = Type.GetTypeFromCLSID(AutomationClassId);
-
-            if (type is null)
-                return new([], 0, false,
-                    "UI Automation is not available on this machine: the class CUIAutomation is not "
-                    + "registered, which means the UI Automation core is missing from this Windows install.");
-
-            automation = (IUIAutomation)Activator.CreateInstance(type)!;
+            automation = UiaAutomation.Create(AutomationClassId);
         }
         catch (Exception exception) when (exception is COMException or InvalidCastException or NotSupportedException)
         {
@@ -720,7 +714,7 @@ internal static class NativeAutomation
         var visited = 0;
         var truncated = false;
 
-        try
+        using (automation)
         {
             var condition = automation.CreateTrueCondition();
 
@@ -728,7 +722,7 @@ internal static class NativeAutomation
             {
                 foreach (var handle in handles)
                 {
-                    IUIAutomationElement root;
+                    UiaElement root;
 
                     try
                     {
@@ -749,33 +743,29 @@ internal static class NativeAutomation
                     }
                 }
             }
+            catch (Exception exception) when (exception is COMException or InvalidCastException)
+            {
+                return new([], visited, truncated,
+                    "UI Automation refused the search: " + exception.Message);
+            }
             finally
             {
-                Release(condition);
+                Com.Release(condition);
             }
-        }
-        catch (Exception exception) when (exception is COMException or InvalidCastException)
-        {
-            return new([], visited, truncated,
-                "UI Automation refused the search: " + exception.Message);
-        }
-        finally
-        {
-            Release(automation);
         }
 
         return new(matches, visited, truncated, null);
     }
 
     private static void Walk(
-        IUIAutomationCondition condition,
-        IUIAutomationElement root,
+        nint condition,
+        UiaElement root,
         NativeQuery query,
         List<NativeControl> matches,
         ref int visited,
         ref bool truncated)
     {
-        var stack = new Stack<(IUIAutomationElement Element, int Depth)>();
+        var stack = new Stack<(UiaElement Element, int Depth)>();
         stack.Push((root, 0));
 
         while (stack.Count > 0)
@@ -811,7 +801,7 @@ internal static class NativeAutomation
                 if (keep || depth >= MaxDepth || look.ControlType == DocumentControlType)
                     continue;
 
-                IUIAutomationElementArray children;
+                UiaElementArray children;
 
                 try
                 {
@@ -822,39 +812,40 @@ internal static class NativeAutomation
                     continue;
                 }
 
-                var count = 0;
-
-                try
+                using (children)
                 {
-                    count = children.Length;
-                }
-                catch (COMException)
-                {
-                    count = 0;
-                }
+                    var count = 0;
 
-                for (var index = count - 1; index >= 0; index--)
                     try
                     {
-                        stack.Push((children.GetElement(index), depth + 1));
+                        count = children.Length;
                     }
                     catch (COMException)
                     {
-                        // A child that vanished between the enumeration and the read is skipped.
+                        count = 0;
                     }
 
-                Release(children);
+                    for (var index = count - 1; index >= 0; index--)
+                        try
+                        {
+                            stack.Push((children.GetElement(index), depth + 1));
+                        }
+                        catch (COMException)
+                        {
+                            // A child that vanished between the enumeration and the read is skipped.
+                        }
+                }
             }
             finally
             {
                 if (!keep)
-                    Release(element);
+                    element.Dispose();
             }
         }
     }
 
     /// <summary>The name and control type of an element, read as cheaply as the provider allows.</summary>
-    private static (string Name, uint ControlType)? QuickLook(IUIAutomationElement element)
+    private static (string Name, uint ControlType)? QuickLook(UiaElement element)
     {
         try
         {
@@ -875,7 +866,7 @@ internal static class NativeAutomation
                || look.Name.Contains(name, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static NativeControlInfo Describe(IUIAutomationElement element, (string Name, uint ControlType) look)
+    private static NativeControlInfo Describe(UiaElement element, (string Name, uint ControlType) look)
     {
         var controlType = NativeControlTypes.Name(look.ControlType);
 
@@ -889,8 +880,8 @@ internal static class NativeAutomation
                 NativeRect.From(element.CurrentBoundingRectangle),
                 element.CurrentIsEnabled != 0,
                 element.CurrentIsOffscreen != 0,
-                TryPattern<IUIAutomationInvokePattern>(element, InvokePatternId, out _),
-                TryPattern<IUIAutomationLegacyAccessiblePattern>(element, LegacyAccessiblePatternId, out _));
+                HasPattern(element, InvokePatternId, UiaInvokePattern.Iid),
+                HasPattern(element, LegacyAccessiblePatternId, UiaLegacyAccessiblePattern.Iid));
         }
         catch (COMException)
         {
@@ -900,39 +891,13 @@ internal static class NativeAutomation
         }
     }
 
-    private static bool TryPattern<T>(IUIAutomationElement element, int patternId,
-        [NotNullWhen(true)] out T? pattern)
-        where T : class
+    private static bool HasPattern(UiaElement element, int patternId, Guid iid)
     {
-        pattern = null;
-
-        try
-        {
-            element.GetCurrentPattern(patternId, out var raw);
-            pattern = raw as T;
-        }
-        catch (Exception exception) when (exception is COMException or InvalidCastException)
-        {
+        if (!element.TryGetPattern(patternId, iid, out var pattern))
             return false;
-        }
 
-        return pattern is not null;
-    }
-
-    private static void Release(object? instance)
-    {
-        if (instance is null || !Marshal.IsComObject(instance))
-            return;
-
-        try
-        {
-            Marshal.FinalReleaseComObject(instance);
-        }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException
-                                              or InvalidComObjectException)
-        {
-            // Already released by the provider.
-        }
+        Com.Release(pattern);
+        return true;
     }
 }
 
@@ -1178,219 +1143,237 @@ internal static class NativePopupMenu
     private static extern uint GetMenuItemID(nint menu, int position);
 }
 
-/// <summary>The UI Automation client, declared up to the members this server calls.</summary>
+/// <summary>
+///     Calls UI Automation through the COM vtable instead of built-in COM interop.
+/// </summary>
 /// <remarks>
-///     These declarations are the vtable: member n here is slot n after the three IUnknown slots, so
-///     nothing may be reordered. Members this file never calls are still written out, in order, with the
-///     parameters erased, because their slot has to exist for the ones after them to land correctly.
+///     Native AOT does not support the runtime COM activation and reflection behind
+///     Type.GetTypeFromCLSID and Activator.CreateInstance. The client is created with CoCreateInstance and
+///     its methods are invoked through vtable slots with function pointers, so nothing is marshalled by
+///     the CLR and no COM metadata is needed at runtime. Each member number is the COM interface's
+///     declaration order starting at 1, after IUnknown's QueryInterface/AddRef/Release slots.
 /// </remarks>
-[ComImport]
-[Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IUIAutomation
+internal static unsafe class Com
 {
-    // 1
-    void CompareElements(nint element1, nint element2, out int areSame);
+    private const uint ClsCtxInProcServer = 0x1;
+    private const uint ClsCtxLocalServer = 0x4;
 
-    // 2
-    void CompareRuntimeIds(nint runtimeId1, nint runtimeId2, out int areSame);
+    [DllImport("ole32.dll")]
+    private static extern int CoCreateInstance(in Guid classId, nint outer, uint context, in Guid interfaceId,
+        out nint instance);
 
-    // 3
-    IUIAutomationElement GetRootElement();
+    [DllImport("oleaut32.dll")]
+    private static extern void SysFreeString(nint value);
 
-    // 4
-    IUIAutomationElement ElementFromHandle(nint hwnd);
+    internal static nint CreateInstance(Guid classId, Guid interfaceId)
+    {
+        var hr = CoCreateInstance(in classId, 0, ClsCtxInProcServer | ClsCtxLocalServer, in interfaceId,
+            out var instance);
+        ThrowIfFailed(hr);
+        return Require(instance, "CoCreateInstance returned no interface");
+    }
 
-    // 5
-    void ElementFromPoint(nint point, out nint element);
+    /// <summary>The vtable address of one interface member, counted from 1 after IUnknown.</summary>
+    internal static nint Slot(nint instance, int member) => ((nint*)(*(nint**)instance))[member + 2];
 
-    // 6
-    IUIAutomationElement GetFocusedElement();
+    internal static void Release(nint instance)
+    {
+        if (instance == 0)
+            return;
 
-    // 7 - 10: the build-cache variants
-    void GetRootElementBuildCache(nint cacheRequest, out nint root);
+        ((delegate* unmanaged[Stdcall]<nint, uint>)((nint*)(*(nint**)instance))[2])(instance);
+    }
 
-    void ElementFromHandleBuildCache(nint hwnd, nint cacheRequest, out nint element);
+    internal static void ThrowIfFailed(int hr)
+    {
+        if (hr < 0)
+            Marshal.ThrowExceptionForHR(hr);
+    }
 
-    void ElementFromPointBuildCache(nint point, nint cacheRequest, out nint element);
+    internal static nint Require(nint instance, string detail) =>
+        instance == 0 ? throw new COMException(detail) : instance;
 
-    void GetFocusedElementBuildCache(nint cacheRequest, out nint element);
-
-    // 11 - 17: tree walkers and the view conditions
-    void CreateTreeWalker(nint condition, out nint walker);
-
-    void ControlViewWalker(out nint walker);
-
-    void ContentViewWalker(out nint walker);
-
-    void RawViewWalker(out nint walker);
-
-    void RawViewCondition(out nint condition);
-
-    void ControlViewCondition(out nint condition);
-
-    void ContentViewCondition(out nint condition);
-
-    // 18
-    void CreateCacheRequest(out nint cacheRequest);
-
-    // 19
-    IUIAutomationCondition CreateTrueCondition();
-
-    // 20
-    void CreateFalseCondition(out nint condition);
-
-    // 21 - 22: property conditions, whose VARIANT is left erased because this file does not build one
-    void CreatePropertyCondition(int propertyId, nint value, out nint condition);
-
-    void CreatePropertyConditionEx(int propertyId, nint value, int flags, out nint condition);
+    internal static void FreeBstr(nint value) => SysFreeString(value);
 }
 
-/// <summary>The UI Automation element, declared up to the last property this server reads.</summary>
-/// <remarks>
-///     See <see cref="IUIAutomation" /> for why every slot up to the ones used is written out. The
-///     properties below are getters in the vtable, so a C# property is the declaration that keeps the
-///     order readable.
-/// </remarks>
-[ComImport]
-[Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IUIAutomationElement
+/// <summary>Owns one COM interface pointer and releases it deterministically, with a finalizer as a net.</summary>
+internal abstract unsafe class ComObject(nint pointer) : IDisposable
 {
-    // 1
-    void SetFocus();
+    private nint _pointer = pointer;
 
-    // 2
-    void GetRuntimeId(out nint runtimeId);
+    protected nint Pointer => _pointer;
 
-    // 3
-    IUIAutomationElement FindFirst(int scope, IUIAutomationCondition condition);
+    public void Dispose()
+    {
+        var pointer = Interlocked.Exchange(ref _pointer, 0);
+        Com.Release(pointer);
+        GC.SuppressFinalize(this);
+    }
 
-    // 4
-    IUIAutomationElementArray FindAll(int scope, IUIAutomationCondition condition);
-
-    // 5 - 6: the build-cache variants of the two searches
-    void FindFirstBuildCache(int scope, nint condition, nint cacheRequest, out nint found);
-
-    void FindAllBuildCache(int scope, nint condition, nint cacheRequest, out nint found);
-
-    // 7 - 11: cache handling and property reads, which this file replaces with the typed getters below
-    void BuildUpdatedCache(nint cacheRequest, out nint updated);
-
-    void GetCurrentPropertyValue(int propertyId, out nint value);
-
-    void GetCurrentPropertyValueEx(int propertyId, int ignoreDefaultValue, out nint value);
-
-    void GetCachedPropertyValue(int propertyId, out nint value);
-
-    void GetCachedPropertyValueEx(int propertyId, int ignoreDefaultValue, out nint value);
-
-    // 12 - 15: patterns by interface and by pointer
-    void GetCurrentPatternAs(int patternId, in Guid iid, out nint pattern);
-
-    void GetCachedPatternAs(int patternId, in Guid iid, out nint pattern);
-
-    void GetCurrentPattern(int patternId, [MarshalAs(UnmanagedType.IUnknown)] out object pattern);
-
-    void GetCachedPattern(int patternId, out nint pattern);
-
-    // 16 - 17
-    void GetCachedParent(out nint parent);
-
-    void GetCachedChildren(out nint children);
-
-    // 18 - 41: the current properties, in the order the vtable expects them
-    int CurrentProcessId { get; }
-
-    int CurrentControlType { get; }
-
-    string CurrentLocalizedControlType { get; }
-
-    string CurrentName { get; }
-
-    string CurrentAcceleratorKey { get; }
-
-    string CurrentAccessKey { get; }
-
-    // BOOL is four bytes; declaring it as int keeps the marshaller out of the way of a property getter,
-    // which has no return attribute of its own.
-    int CurrentHasKeyboardFocus { get; }
-
-    int CurrentIsKeyboardFocusable { get; }
-
-    int CurrentIsEnabled { get; }
-
-    string CurrentAutomationId { get; }
-
-    string CurrentClassName { get; }
-
-    string CurrentHelpText { get; }
-
-    int CurrentCulture { get; }
-
-    int CurrentIsControlElement { get; }
-
-    int CurrentIsContentElement { get; }
-
-    int CurrentIsPassword { get; }
-
-    nint CurrentNativeWindowHandle { get; }
-
-    string CurrentItemType { get; }
-
-    int CurrentIsOffscreen { get; }
-
-    int CurrentOrientation { get; }
-
-    string CurrentFrameworkId { get; }
-
-    int CurrentIsRequiredForForm { get; }
-
-    string CurrentItemStatus { get; }
-
-    UiaRect CurrentBoundingRectangle { get; }
+    ~ComObject() => Dispose();
 }
 
-/// <summary>A search condition, used only as a handle that the search methods accept.</summary>
-[ComImport]
-[Guid("352ffba8-0973-437c-a61f-f64cafd81df9")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IUIAutomationCondition;
-
-/// <summary>The list a search returns.</summary>
-[ComImport]
-[Guid("14314595-b4bc-4055-95f2-58f2e42c9855")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IUIAutomationElementArray
+internal sealed unsafe class UiaAutomation(nint pointer) : ComObject(pointer)
 {
-    // 1
-    int Length { get; }
+    private const int ElementFromHandleMember = 4;
+    private const int CreateTrueConditionMember = 19;
 
-    // 2
-    IUIAutomationElement GetElement(int index);
+    internal static readonly Guid Iid = new("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee");
+
+    internal static UiaAutomation Create(Guid classId) => new(Com.CreateInstance(classId, Iid));
+
+    internal UiaElement ElementFromHandle(nint window)
+    {
+        nint element = 0;
+        var hr = ((delegate* unmanaged[Stdcall]<nint, nint, nint*, int>)Com.Slot(Pointer, ElementFromHandleMember))(
+            Pointer, window, &element);
+        Com.ThrowIfFailed(hr);
+        return new UiaElement(Com.Require(element, "IUIAutomation.ElementFromHandle returned null"));
+    }
+
+    internal nint CreateTrueCondition()
+    {
+        nint condition = 0;
+        var hr = ((delegate* unmanaged[Stdcall]<nint, nint*, int>)Com.Slot(Pointer, CreateTrueConditionMember))(
+            Pointer, &condition);
+        Com.ThrowIfFailed(hr);
+        return Com.Require(condition, "IUIAutomation.CreateTrueCondition returned null");
+    }
 }
 
-/// <summary>The pattern a button, a menu item and a list row expose to raise their default action.</summary>
-[ComImport]
-[Guid("fb377fbe-8ea6-46d5-9c73-6499642d3059")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IUIAutomationInvokePattern
+internal sealed unsafe class UiaElement(nint pointer) : ComObject(pointer)
 {
-    // 1
-    void Invoke();
+    private const int FindAllMember = 4;
+    private const int GetCurrentPatternAsMember = 12;
+    private const int CurrentProcessIdMember = 18;
+    private const int CurrentControlTypeMember = 19;
+    private const int CurrentNameMember = 21;
+    private const int CurrentIsEnabledMember = 26;
+    private const int CurrentClassNameMember = 28;
+    private const int CurrentIsOffscreenMember = 36;
+    private const int CurrentBoundingRectangleMember = 41;
+
+    internal static readonly Guid Iid = new("d22108aa-8ac5-49a5-837b-37bbb3d7591e");
+
+    internal int CurrentProcessId => GetInt(CurrentProcessIdMember);
+
+    internal int CurrentControlType => GetInt(CurrentControlTypeMember);
+
+    internal string CurrentName => GetString(CurrentNameMember);
+
+    internal int CurrentIsEnabled => GetInt(CurrentIsEnabledMember);
+
+    internal string CurrentClassName => GetString(CurrentClassNameMember);
+
+    internal int CurrentIsOffscreen => GetInt(CurrentIsOffscreenMember);
+
+    internal UiaRect CurrentBoundingRectangle => GetRect(CurrentBoundingRectangleMember);
+
+    internal UiaElementArray FindAll(int scope, nint condition)
+    {
+        nint found = 0;
+        var hr = ((delegate* unmanaged[Stdcall]<nint, int, nint, nint*, int>)Com.Slot(Pointer, FindAllMember))(
+            Pointer, scope, condition, &found);
+        Com.ThrowIfFailed(hr);
+        return new UiaElementArray(Com.Require(found, "IUIAutomationElement.FindAll returned null"));
+    }
+
+    internal bool TryGetPattern(int patternId, Guid iid, out nint pattern)
+    {
+        nint result = 0;
+        var interfaceId = iid;
+        var hr = ((delegate* unmanaged[Stdcall]<nint, int, Guid*, nint*, int>)Com.Slot(Pointer,
+            GetCurrentPatternAsMember))(Pointer, patternId, &interfaceId, &result);
+        pattern = result;
+        return hr >= 0 && result != 0;
+    }
+
+    private int GetInt(int member)
+    {
+        var value = 0;
+        var hr = ((delegate* unmanaged[Stdcall]<nint, int*, int>)Com.Slot(Pointer, member))(Pointer, &value);
+        Com.ThrowIfFailed(hr);
+        return value;
+    }
+
+    private string GetString(int member)
+    {
+        nint value = 0;
+        var hr = ((delegate* unmanaged[Stdcall]<nint, nint*, int>)Com.Slot(Pointer, member))(Pointer, &value);
+        Com.ThrowIfFailed(hr);
+
+        if (value == 0)
+            return "";
+
+        try
+        {
+            return Marshal.PtrToStringBSTR(value) ?? "";
+        }
+        finally
+        {
+            Com.FreeBstr(value);
+        }
+    }
+
+    private UiaRect GetRect(int member)
+    {
+        var value = default(UiaRect);
+        var hr = ((delegate* unmanaged[Stdcall]<nint, UiaRect*, int>)Com.Slot(Pointer, member))(Pointer, &value);
+        Com.ThrowIfFailed(hr);
+        return value;
+    }
 }
 
-/// <summary>The old IAccessible bridge, which is what a control without Invoke still answers.</summary>
-[ComImport]
-[Guid("944de083-8fb8-45cf-bcb7-c477acb2f897")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IUIAutomationLegacyAccessiblePattern
+internal sealed unsafe class UiaElementArray(nint pointer) : ComObject(pointer)
 {
-    // 1
-    void Select(int flagsSelect);
+    private const int LengthMember = 1;
+    private const int GetElementMember = 2;
 
-    // 2
-    void DoDefaultAction();
+    internal int Length
+    {
+        get
+        {
+            var value = 0;
+            var hr = ((delegate* unmanaged[Stdcall]<nint, int*, int>)Com.Slot(Pointer, LengthMember))(Pointer, &value);
+            Com.ThrowIfFailed(hr);
+            return value;
+        }
+    }
+
+    internal UiaElement GetElement(int index)
+    {
+        nint element = 0;
+        var hr = ((delegate* unmanaged[Stdcall]<nint, int, nint*, int>)Com.Slot(Pointer, GetElementMember))(
+            Pointer, index, &element);
+        Com.ThrowIfFailed(hr);
+        return new UiaElement(Com.Require(element, "IUIAutomationElementArray.GetElement returned null"));
+    }
+}
+
+internal static unsafe class UiaInvokePattern
+{
+    private const int InvokeMember = 1;
+
+    internal static readonly Guid Iid = new("fb377fbe-8ea6-46d5-9c73-6499642d3059");
+
+    internal static void Invoke(nint instance)
+    {
+        var hr = ((delegate* unmanaged[Stdcall]<nint, int>)Com.Slot(instance, InvokeMember))(instance);
+        Com.ThrowIfFailed(hr);
+    }
+}
+
+internal static unsafe class UiaLegacyAccessiblePattern
+{
+    private const int DoDefaultActionMember = 2;
+
+    internal static readonly Guid Iid = new("944de083-8fb8-45cf-bcb7-c477acb2f897");
+
+    internal static void DoDefaultAction(nint instance)
+    {
+        var hr = ((delegate* unmanaged[Stdcall]<nint, int>)Com.Slot(instance, DoDefaultActionMember))(instance);
+        Com.ThrowIfFailed(hr);
+    }
 }
 
 /// <summary>A rectangle as the UI Automation vtable writes it.</summary>

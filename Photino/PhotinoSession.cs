@@ -251,11 +251,11 @@ public sealed class PhotinoSession : IAsyncDisposable
     /// <summary>Evaluates an expression in the page and returns its value as text when it is one.</summary>
     public async Task<string?> EvaluateTextAsync(string expression, CancellationToken cancellationToken)
     {
-        var result = await Attached.SendAsync("Runtime.evaluate", new
+        var result = await Attached.SendAsync("Runtime.evaluate", writer =>
         {
-            expression,
-            returnByValue = true,
-            awaitPromise = true
+            writer.WriteString("expression", expression);
+            writer.WriteBoolean("returnByValue", true);
+            writer.WriteBoolean("awaitPromise", true);
         }, cancellationToken);
 
         if (result.TryGetProperty("exceptionDetails", out var exception))
@@ -282,10 +282,7 @@ public sealed class PhotinoSession : IAsyncDisposable
     /// <summary>Navigates the target and waits for the new document to finish loading.</summary>
     public async Task<bool> NavigateAsync(string url, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        await Attached.SendAsync("Page.navigate", new
-        {
-            url
-        }, cancellationToken);
+        await Attached.SendAsync("Page.navigate", writer => writer.WriteString("url", url), cancellationToken);
 
         var deadline = DateTime.UtcNow + timeout;
 

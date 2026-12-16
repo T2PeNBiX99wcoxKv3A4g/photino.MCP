@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Photino.Mcp.Cdp;
 
 namespace Photino.Mcp.Input;
@@ -71,14 +72,14 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
     /// </remarks>
     public Task MoveAsync(double x, double y, InputModifiers modifiers = InputModifiers.None,
         CancellationToken cancellationToken = default) =>
-        SendMouseAsync(held => (held, new()
+        SendMouseAsync(held => (held, writer =>
         {
-            ["type"] = "mouseMoved",
-            ["x"] = x,
-            ["y"] = y,
-            ["button"] = ButtonNameForMask(held),
-            ["buttons"] = held,
-            ["modifiers"] = (int)modifiers
+            writer.WriteString("type", "mouseMoved");
+            writer.WriteNumber("x", x);
+            writer.WriteNumber("y", y);
+            writer.WriteString("button", ButtonNameForMask(held));
+            writer.WriteNumber("buttons", held);
+            writer.WriteNumber("modifiers", (int)modifiers);
         }), cancellationToken);
 
     /// <summary>
@@ -99,15 +100,15 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
         return SendMouseAsync(held =>
         {
             var after = pressed ? held | bit : held & ~bit;
-            return (after, new()
+            return (after, writer =>
             {
-                ["type"] = pressed ? "mousePressed" : "mouseReleased",
-                ["x"] = x,
-                ["y"] = y,
-                ["button"] = name,
-                ["buttons"] = after,
-                ["clickCount"] = Math.Max(1, clickCount),
-                ["modifiers"] = (int)modifiers
+                writer.WriteString("type", pressed ? "mousePressed" : "mouseReleased");
+                writer.WriteNumber("x", x);
+                writer.WriteNumber("y", y);
+                writer.WriteString("button", name);
+                writer.WriteNumber("buttons", after);
+                writer.WriteNumber("clickCount", Math.Max(1, clickCount));
+                writer.WriteNumber("modifiers", (int)modifiers);
             });
         }, cancellationToken);
     }
@@ -190,16 +191,16 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
     /// </remarks>
     public Task WheelAsync(double x, double y, double deltaX, double deltaY,
         InputModifiers modifiers = InputModifiers.None, CancellationToken cancellationToken = default) =>
-        SendMouseAsync(held => (held, new()
+        SendMouseAsync(held => (held, writer =>
         {
-            ["type"] = "mouseWheel",
-            ["x"] = x,
-            ["y"] = y,
-            ["button"] = "none",
-            ["buttons"] = held,
-            ["deltaX"] = deltaX,
-            ["deltaY"] = deltaY,
-            ["modifiers"] = (int)modifiers
+            writer.WriteString("type", "mouseWheel");
+            writer.WriteNumber("x", x);
+            writer.WriteNumber("y", y);
+            writer.WriteString("button", "none");
+            writer.WriteNumber("buttons", held);
+            writer.WriteNumber("deltaX", deltaX);
+            writer.WriteNumber("deltaY", deltaY);
+            writer.WriteNumber("modifiers", (int)modifiers);
         }), cancellationToken);
 
     /// <summary>
@@ -215,21 +216,19 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
         CancellationToken cancellationToken = default)
     {
         var stroke = ResolveKey(key);
-        var parameters = new Dictionary<string, object?>
-        {
-            ["type"] = pressed ? "keyDown" : "keyUp",
-            ["key"] = EffectiveKey(stroke, modifiers),
-            ["code"] = stroke.Code,
-            ["windowsVirtualKeyCode"] = stroke.VirtualKeyCode,
-            ["nativeVirtualKeyCode"] = stroke.VirtualKeyCode,
-            ["modifiers"] = (int)modifiers
-        };
-
         var text = pressed ? TextFor(stroke, modifiers) : null;
-        if (text is not null) parameters["text"] = text;
 
-        await connection.SendAsync("Input.dispatchKeyEvent", parameters, cancellationToken)
-            .ConfigureAwait(false);
+        await connection.SendAsync("Input.dispatchKeyEvent", writer =>
+        {
+            writer.WriteString("type", pressed ? "keyDown" : "keyUp");
+            writer.WriteString("key", EffectiveKey(stroke, modifiers));
+            writer.WriteString("code", stroke.Code);
+            writer.WriteNumber("windowsVirtualKeyCode", stroke.VirtualKeyCode);
+            writer.WriteNumber("nativeVirtualKeyCode", stroke.VirtualKeyCode);
+            writer.WriteNumber("modifiers", (int)modifiers);
+            if (text is not null)
+                writer.WriteString("text", text);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -250,10 +249,7 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
     public async Task InsertTextAsync(string text, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
-        await connection.SendAsync("Input.insertText", new Dictionary<string, object?>
-            {
-                ["text"] = text
-            },
+        await connection.SendAsync("Input.insertText", writer => writer.WriteString("text", text),
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -320,7 +316,7 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
     ///         every later move.
     ///     </para>
     /// </remarks>
-    private async Task SendMouseAsync(Func<int, (int Buttons, Dictionary<string, object?> Parameters)> build,
+    private async Task SendMouseAsync(Func<int, (int Buttons, Action<Utf8JsonWriter> Write)> build,
         CancellationToken cancellationToken)
     {
         await _mouseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -328,12 +324,12 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
         try
         {
             var before = _buttons;
-            var (buttonsAfter, parameters) = build(before);
+            var (buttonsAfter, write) = build(before);
             _buttons = buttonsAfter;
 
             try
             {
-                await connection.SendAsync("Input.dispatchMouseEvent", parameters, cancellationToken)
+                await connection.SendAsync("Input.dispatchMouseEvent", write, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch

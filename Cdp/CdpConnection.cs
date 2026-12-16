@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Photino.Mcp.Cdp;
 
@@ -36,18 +35,6 @@ public sealed class CdpConnection : ICdpConnection
     private const string SocketClosedMessage = "the DevTools socket closed";
 
     private static readonly TimeSpan DefaultCommandTimeout = TimeSpan.FromSeconds(30);
-
-    /// <summary>
-    ///     Protocol parameters are camelCase on the wire (<c>clickCount</c>, <c>deltaY</c>). Callers
-    ///     usually pass anonymous objects, which take their names verbatim, but records with C#-style
-    ///     property names must produce the same wire shape. Nulls are omitted because a defined-as-null
-    ///     parameter is not always the same as an absent one to the browser.
-    /// </summary>
-    private static readonly JsonSerializerOptions ParameterOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
 
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> _pending = new();
@@ -89,7 +76,7 @@ public sealed class CdpConnection : ICdpConnection
     /// <exception cref="CdpException">
     ///     The browser rejected the command, the socket is unusable, or no answer arrived in time.
     /// </exception>
-    public async Task<JsonElement> SendAsync(string method, object? parameters = null,
+    public async Task<JsonElement> SendAsync(string method, Action<Utf8JsonWriter>? writeParameters = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
@@ -97,7 +84,7 @@ public sealed class CdpConnection : ICdpConnection
             throw new CdpException("The DevTools connection is already closed.");
 
         var id = Interlocked.Increment(ref _lastRequestId);
-        var payload = BuildRequest(id, method, parameters);
+        var payload = BuildRequest(id, method, writeParameters);
         var pending = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = pending;
 
@@ -427,7 +414,7 @@ public sealed class CdpConnection : ICdpConnection
                 pending.TrySetException(new CdpException(message));
     }
 
-    private static byte[] BuildRequest(long id, string method, object? parameters)
+    private static byte[] BuildRequest(long id, string method, Action<Utf8JsonWriter>? writeParameters)
     {
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -435,10 +422,12 @@ public sealed class CdpConnection : ICdpConnection
             writer.WriteStartObject();
             writer.WriteNumber("id", id);
             writer.WriteString("method", method);
-            if (parameters is not null)
+            if (writeParameters is not null)
             {
                 writer.WritePropertyName("params");
-                JsonSerializer.Serialize(writer, parameters, parameters.GetType(), ParameterOptions);
+                writer.WriteStartObject();
+                writeParameters(writer);
+                writer.WriteEndObject();
             }
 
             writer.WriteEndObject();

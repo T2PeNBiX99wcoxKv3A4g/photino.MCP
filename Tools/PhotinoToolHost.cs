@@ -290,11 +290,11 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
 
     private async Task<ToolCallResult> PageShotAsync(CancellationToken cancellationToken)
     {
-        var result = await _session.Attached.SendAsync("Page.captureScreenshot", new
+        var result = await _session.Attached.SendAsync("Page.captureScreenshot", writer =>
         {
-            format = "png",
-            fromSurface = true,
-            captureBeyondViewport = false
+            writer.WriteString("format", "png");
+            writer.WriteBoolean("fromSurface", true);
+            writer.WriteBoolean("captureBeyondViewport", false);
         }, cancellationToken);
 
         var base64 = result.GetProperty("data").GetString()
@@ -355,8 +355,8 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
     {
         var script = $$"""
                        (() => {
-                           const element = document.querySelector({{JsonSerializer.Serialize(selector)}});
-                           if (!element) return JSON.stringify({ found: false, selector: {{JsonSerializer.Serialize(selector)}} });
+                           const element = document.querySelector({{PageHandlers.ScriptLiteral(selector)}});
+                           if (!element) return JSON.stringify({ found: false, selector: {{PageHandlers.ScriptLiteral(selector)}} });
                            element.scrollIntoView({ block: 'center', inline: 'center' });
                            const rect = element.getBoundingClientRect();
                            const x = rect.left + rect.width / 2;
@@ -367,7 +367,7 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
                                : '';
                            return JSON.stringify({
                                found: true,
-                               selector: {{JsonSerializer.Serialize(selector)}},
+                               selector: {{PageHandlers.ScriptLiteral(selector)}},
                                tag: element.tagName.toLowerCase(),
                                text: (element.innerText || element.textContent || '').trim().slice(0, 80),
                                x: rect.left, y: rect.top, width: rect.width, height: rect.height,

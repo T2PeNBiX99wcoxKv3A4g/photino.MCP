@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Globalization;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 
@@ -41,14 +40,9 @@ public static class McpServer
     /// </summary>
     private static readonly JsonElement EmptyArguments = JsonDocument.Parse("{}").RootElement;
 
-    /// <summary>Resolved once: reflection per <c>initialize</c> call would be pointless work.</summary>
-    private static readonly Lazy<string> ServerVersion = new(() =>
-    {
-        var informational = typeof(McpServer).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-
-        return string.IsNullOrWhiteSpace(informational) ? "0.0.0" : informational.Trim();
-    });
+    /// <summary>Written at build time by the <c>GenerateBuildInfo</c> target.</summary>
+    private static readonly string ServerVersion =
+        string.IsNullOrWhiteSpace(BuildInfo.InformationalVersion) ? "0.0.0" : BuildInfo.InformationalVersion.Trim();
 
     /// <summary>
     ///     Runs the newline-delimited JSON-RPC 2.0 loop until stdin closes or
@@ -227,7 +221,7 @@ public static class McpServer
             writer.WritePropertyName("serverInfo");
             writer.WriteStartObject();
             writer.WriteString("name", ServerName);
-            writer.WriteString("version", ServerVersion.Value);
+            writer.WriteString("version", ServerVersion);
             writer.WriteEndObject();
             writer.WriteString("instructions", Instructions);
             writer.WriteEndObject();

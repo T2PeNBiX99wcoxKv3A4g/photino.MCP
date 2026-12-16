@@ -85,7 +85,12 @@ public sealed class PhotinoSession : IAsyncDisposable
         var startInfo = new ProcessStartInfo(executablePath)
         {
             UseShellExecute = false,
-            WorkingDirectory = workingDirectory ?? Path.GetDirectoryName(executablePath) ?? "."
+            WorkingDirectory = workingDirectory ?? Path.GetDirectoryName(executablePath) ?? ".",
+            // A launched app must never inherit the protocol pipes: Photino writes diagnostic lines
+            // to stdout by default, and one line there would corrupt the MCP JSON-RPC stream.
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         };
 
         foreach (var argument in arguments)
@@ -99,6 +104,10 @@ public sealed class PhotinoSession : IAsyncDisposable
 
         var process = Process.Start(startInfo)
                       ?? throw new InvalidOperationException($"the process did not start: {executablePath}");
+
+        process.StandardInput.Close();
+        Drain(process.StandardOutput, "stdout");
+        Drain(process.StandardError, "stderr");
 
         int port;
 
@@ -132,6 +141,23 @@ public sealed class PhotinoSession : IAsyncDisposable
         port = discovered;
 
         return (process.Id, port);
+    }
+
+    /// <summary>Forwards a launched app's output to stderr, keeping the MCP protocol stream clean.</summary>
+    private static void Drain(StreamReader reader, string stream)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (await reader.ReadLineAsync().ConfigureAwait(false) is { Length: > 0 } line)
+                    Console.Error.WriteLine($"[photino-mcp] launched app {stream}: {line}");
+            }
+            catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+            {
+                // The app closed its stream or exited; there is no more output to forward.
+            }
+        });
     }
 
     /// <summary>

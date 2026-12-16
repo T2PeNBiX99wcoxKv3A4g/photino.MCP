@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.1.1](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/compare/v0.1.0..v0.1.1) - 2026-12-16
+
+### 🐛 Bug Fixes
+
+- Address review findings in CDP, session and UI automation - ([47d97da](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/commit/47d97da6b6b18007f6974641039fbfd4fb56493b))
+- Keep launched app stdio off the MCP protocol stream - ([7e9d5a2](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/commit/7e9d5a2ef82878a6ffcd2be089b97b1b15bef5ae))
+- Write generated CDP params as the params value - ([0bf0b85](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/commit/0bf0b85ec63a8edf0b4a5224f8452e23bda04a60))
+
+### 📚 Documentation
+
+- Document Photino.NET and Photino.NET.rs compatibility - ([7037b71](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/commit/7037b71e9c996fcfa2ec11ac0a639b9414f7424b))
+- Keep README linked to Photino.NET.rs - ([8f5bf2d](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/commit/8f5bf2db22f5fddee69cdd19223d80b526c72f0c))
+- Note verified official Photino.NET compatibility - ([11b1588](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/commit/11b158804cd5afe7cbe5f39a340c3828bf49c3ca))
+- Link the maintained Photino.NET.rs repository - ([339fbe9](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/commit/339fbe992bd3e037ea9e47ebca43de71035278f8))
+
+### ⚙️ Miscellaneous Tasks
+
+- Add Visual Studio solution - ([32bc147](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/commit/32bc14733ea23dbae7313633e3248285fc9b13cc))
+- Add Dependabot auto-merge workflow - ([6dd580b](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/commit/6dd580b0ef3e133ea9234f02ed8fba4494a29f40))
+- Re-register Dependabot auto-merge workflow - ([380a303](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/commit/380a303a4ad139d12135458ffb96d567429b1012))
+
+### Action
+
+- Update version and update `CHANGELOG.md` - ([0dcd5f1](https://github.com/T2PeNBiX99wcoxKv3A4g/photino.MCP/commit/0dcd5f1c28814127e4086701a009584b0a3f7a96))
+
+## New Contributors ❤️
+
+* @github-actions[bot] made their first contribution
+
 ## [0.1.0] - 2026-12-16
 
 ### ⛰️  Features

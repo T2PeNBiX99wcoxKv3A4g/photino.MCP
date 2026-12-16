@@ -82,33 +82,33 @@ page_shot         { }
 
 ## Tools
 
-| Tool | What it does |
-| --- | --- |
-| `session_targets` | List page targets on a port, one per Photino window |
-| `session_attach` | Attach to one target, by id or window title |
-| `session_launch` | Start an app with a DevTools port and attach |
-| `session_info` | What is attached, browser build, page URL, element count |
-| `session_detach` | Close the connection, keep the session usable |
-| `mouse_move` | Hover |
-| `mouse_click` | Left/middle/right/back/forward, `clickCount` 2 makes a real double click |
-| `mouse_down` / `mouse_up` | Hold a button across several calls |
-| `mouse_drag` | Drag with a button held, through intermediate steps |
-| `mouse_wheel` | Scroll horizontally and vertically |
-| `click` | Click an element by selector, refusing when something covers it |
-| `key_press` / `key_down` / `key_up` | Keyboard, including chords |
-| `type_text` | Composed text, as an input method delivers it |
-| `page_eval` | Evaluate an expression in the page |
-| `page_find` | Find an element, scroll it into view, report its centre |
-| `page_text` | The visible text of an element, or of the body |
-| `page_navigate` / `page_reload` | Go to a URL, or reload and wait for the document |
-| `wait_for` | Poll a selector or an expression until it is true |
-| `select_text` | Select a range of an element's text (see the note below) |
-| `page_shot` | PNG of the page, even when the window is covered |
-| `native_windows` | Top-level windows of the app, including ones outside the webview |
-| `native_find` / `native_click` | Find and invoke a native control through UI Automation |
-| `native_menu` | List or choose an item of an open native popup menu |
-| `abi_probe` | Which native Photino build a DLL is, and whether it matches Photino.NET 4.4.x |
-| `selftest` | Prove the input path works on this machine |
+| Tool                                | What it does                                                                  |
+|-------------------------------------|-------------------------------------------------------------------------------|
+| `session_targets`                   | List page targets on a port, one per Photino window                           |
+| `session_attach`                    | Attach to one target, by id or window title                                   |
+| `session_launch`                    | Start an app with a DevTools port and attach                                  |
+| `session_info`                      | What is attached, browser build, page URL, element count                      |
+| `session_detach`                    | Close the connection, keep the session usable                                 |
+| `mouse_move`                        | Hover                                                                         |
+| `mouse_click`                       | Left/middle/right/back/forward, `clickCount` 2 makes a real double click      |
+| `mouse_down` / `mouse_up`           | Hold a button across several calls                                            |
+| `mouse_drag`                        | Drag with a button held, through intermediate steps                           |
+| `mouse_wheel`                       | Scroll horizontally and vertically                                            |
+| `click`                             | Click an element by selector, refusing when something covers it               |
+| `key_press` / `key_down` / `key_up` | Keyboard, including chords                                                    |
+| `type_text`                         | Composed text, as an input method delivers it                                 |
+| `page_eval`                         | Evaluate an expression in the page                                            |
+| `page_find`                         | Find an element, scroll it into view, report its centre                       |
+| `page_text`                         | The visible text of an element, or of the body                                |
+| `page_navigate` / `page_reload`     | Go to a URL, or reload and wait for the document                              |
+| `wait_for`                          | Poll a selector or an expression until it is true                             |
+| `select_text`                       | Select a range of an element's text (see the note below)                      |
+| `page_shot`                         | PNG of the page, even when the window is covered                              |
+| `native_windows`                    | Top-level windows of the app, including ones outside the webview              |
+| `native_find` / `native_click`      | Find and invoke a native control through UI Automation                        |
+| `native_menu`                       | List or choose an item of an open native popup menu                           |
+| `abi_probe`                         | Which native Photino build a DLL is, and whether it matches Photino.NET 4.4.x |
+| `selftest`                          | Prove the input path works on this machine                                    |
 
 ## Self test
 

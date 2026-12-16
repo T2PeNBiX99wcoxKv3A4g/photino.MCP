@@ -45,6 +45,12 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
     private const int ForwardBit = 16;
 
     /// <summary>
+    ///     Every key the dispatcher can address. The Windows virtual key code doubles as the native code on
+    ///     Windows, and Chromium needs it to run the browser side shortcuts a page expects.
+    /// </summary>
+    private static readonly Dictionary<string, KeyStroke> KeyTable = BuildKeyTable();
+
+    /// <summary>
     ///     Serialises the read-modify-write of <see cref="_buttons" /> and the send that carries the result.
     /// </summary>
     /// <remarks>
@@ -65,7 +71,7 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
     /// </remarks>
     public Task MoveAsync(double x, double y, InputModifiers modifiers = InputModifiers.None,
         CancellationToken cancellationToken = default) =>
-        SendMouseAsync(held => (held, new Dictionary<string, object?>
+        SendMouseAsync(held => (held, new()
         {
             ["type"] = "mouseMoved",
             ["x"] = x,
@@ -93,7 +99,7 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
         return SendMouseAsync(held =>
         {
             var after = pressed ? held | bit : held & ~bit;
-            return (after, new Dictionary<string, object?>
+            return (after, new()
             {
                 ["type"] = pressed ? "mousePressed" : "mouseReleased",
                 ["x"] = x,
@@ -149,8 +155,8 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
         int stepsPerSegment = 8, int stepDelayMs = 16, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
-        ArgumentOutOfRangeException.ThrowIfLessThan(stepsPerSegment, 1, nameof(stepsPerSegment));
-        ArgumentOutOfRangeException.ThrowIfNegative(stepDelayMs, nameof(stepDelayMs));
+        ArgumentOutOfRangeException.ThrowIfLessThan(stepsPerSegment, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(stepDelayMs);
         if (path.Count == 0) throw new ArgumentException("A drag needs at least one point.", nameof(path));
 
         var start = path[0];
@@ -174,53 +180,6 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
     }
 
     /// <summary>
-    ///     The distance from the first point to each point of the path, so that a fraction of the whole
-    ///     gesture can be turned into a position that respects how long every segment is.
-    /// </summary>
-    private static double[] ReachAlong(IReadOnlyList<ScreenPoint> path)
-    {
-        var reach = new double[path.Count];
-
-        for (var index = 1; index < path.Count; index++)
-        {
-            var from = path[index - 1];
-            var to = path[index];
-            var dx = to.X - from.X;
-            var dy = to.Y - from.Y;
-            reach[index] = reach[index - 1] + Math.Sqrt((dx * dx) + (dy * dy));
-        }
-
-        return reach;
-    }
-
-    /// <summary>The position that lies <paramref name="travelled" /> along the path from its first point.</summary>
-    private static ScreenPoint PointAt(IReadOnlyList<ScreenPoint> path, double[] reach, double travelled)
-    {
-        var total = reach[^1];
-
-        // A path that does not move, and the exact endpoints, are answered directly: interpolating inside a
-        // zero-length segment would divide by zero.
-        if (total <= 0 || travelled <= 0) return path[0];
-        if (travelled >= total) return path[^1];
-
-        var index = 1;
-        while (index < reach.Length - 1 && reach[index] < travelled) index++;
-
-        var from = path[index - 1];
-        var to = path[index];
-        var span = reach[index] - reach[index - 1];
-        var fraction = span <= 0 ? 0 : (travelled - reach[index - 1]) / span;
-
-        return new ScreenPoint(from.X + ((to.X - from.X) * fraction), from.Y + ((to.Y - from.Y) * fraction));
-    }
-
-    /// <summary>
-    ///     Smooth acceleration out of rest and deceleration back into it: the cubic that is flat at both ends
-    ///     and leaves the middle at a steady speed.
-    /// </summary>
-    private static double EaseInOut(double fraction) => fraction * fraction * (3 - (2 * fraction));
-
-    /// <summary>
     ///     Scrolls at a point with the current button state preserved.
     /// </summary>
     /// <remarks>
@@ -231,7 +190,7 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
     /// </remarks>
     public Task WheelAsync(double x, double y, double deltaX, double deltaY,
         InputModifiers modifiers = InputModifiers.None, CancellationToken cancellationToken = default) =>
-        SendMouseAsync(held => (held, new Dictionary<string, object?>
+        SendMouseAsync(held => (held, new()
         {
             ["type"] = "mouseWheel",
             ["x"] = x,
@@ -291,9 +250,59 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
     public async Task InsertTextAsync(string text, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
-        await connection.SendAsync("Input.insertText", new Dictionary<string, object?> { ["text"] = text },
+        await connection.SendAsync("Input.insertText", new Dictionary<string, object?>
+            {
+                ["text"] = text
+            },
             cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    ///     The distance from the first point to each point of the path, so that a fraction of the whole
+    ///     gesture can be turned into a position that respects how long every segment is.
+    /// </summary>
+    private static double[] ReachAlong(IReadOnlyList<ScreenPoint> path)
+    {
+        var reach = new double[path.Count];
+
+        for (var index = 1; index < path.Count; index++)
+        {
+            var from = path[index - 1];
+            var to = path[index];
+            var dx = to.X - from.X;
+            var dy = to.Y - from.Y;
+            reach[index] = reach[index - 1] + Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        return reach;
+    }
+
+    /// <summary>The position that lies <paramref name="travelled" /> along the path from its first point.</summary>
+    private static ScreenPoint PointAt(IReadOnlyList<ScreenPoint> path, double[] reach, double travelled)
+    {
+        var total = reach[^1];
+
+        // A path that does not move, and the exact endpoints, are answered directly: interpolating inside a
+        // zero-length segment would divide by zero.
+        if (total <= 0 || travelled <= 0) return path[0];
+        if (travelled >= total) return path[^1];
+
+        var index = 1;
+        while (index < reach.Length - 1 && reach[index] < travelled) index++;
+
+        var from = path[index - 1];
+        var to = path[index];
+        var span = reach[index] - reach[index - 1];
+        var fraction = span <= 0 ? 0 : (travelled - reach[index - 1]) / span;
+
+        return new(from.X + (to.X - from.X) * fraction, from.Y + (to.Y - from.Y) * fraction);
+    }
+
+    /// <summary>
+    ///     Smooth acceleration out of rest and deceleration back into it: the cubic that is flat at both ends
+    ///     and leaves the middle at a steady speed.
+    /// </summary>
+    private static double EaseInOut(double fraction) => fraction * fraction * (3 - 2 * fraction);
 
     /// <summary>
     ///     Builds one mouse event from the mask that is held, sends it and commits the mask that follows it.
@@ -422,22 +431,13 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
         return EffectiveKey(stroke, modifiers);
     }
 
-    /// <summary>One row of the key table: the DOM <c>key</c>, the DOM <c>code</c> and the Windows virtual key code.</summary>
-    private readonly record struct KeyStroke(string Key, string Code, int VirtualKeyCode);
-
-    /// <summary>
-    ///     Every key the dispatcher can address. The Windows virtual key code doubles as the native code on
-    ///     Windows, and Chromium needs it to run the browser side shortcuts a page expects.
-    /// </summary>
-    private static readonly Dictionary<string, KeyStroke> KeyTable = BuildKeyTable();
-
     /// <summary>Builds the key table once, including the shifted characters of the US layout.</summary>
     private static Dictionary<string, KeyStroke> BuildKeyTable()
     {
         var table = new Dictionary<string, KeyStroke>(StringComparer.OrdinalIgnoreCase);
 
         void Put(string name, string key, string code, int virtualKeyCode) =>
-            table[name] = new KeyStroke(key, code, virtualKeyCode);
+            table[name] = new(key, code, virtualKeyCode);
 
         Put("Enter", "Enter", "Enter", 13);
         Put("Tab", "Tab", "Tab", 9);
@@ -507,4 +507,7 @@ public sealed class MouseAndKeyboard(ICdpConnection connection) : IInputDispatch
 
         return table;
     }
+
+    /// <summary>One row of the key table: the DOM <c>key</c>, the DOM <c>code</c> and the Windows virtual key code.</summary>
+    private readonly record struct KeyStroke(string Key, string Code, int VirtualKeyCode);
 }

@@ -12,13 +12,6 @@ namespace Photino.Mcp.Photino;
 /// </remarks>
 public static class CursorProbe
 {
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativePoint
-    {
-        public int X;
-        public int Y;
-    }
-
     // DllImport rather than LibraryImport: the latter generates unsafe code, and this project does not
     // turn on unsafe compilation for one two-field struct.
     [DllImport("user32.dll", SetLastError = true)]
@@ -27,4 +20,11 @@ public static class CursorProbe
 
     /// <summary>The pointer position in virtual screen coordinates, or null when it cannot be read.</summary>
     public static (int X, int Y)? Position() => GetCursorPos(out var point) ? (point.X, point.Y) : null;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
 }

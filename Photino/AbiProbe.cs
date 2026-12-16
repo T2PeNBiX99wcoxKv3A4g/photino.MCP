@@ -38,14 +38,14 @@ public sealed record AbiReport(
     {
         if (!HasHandshake)
             return $"{System.IO.Path.GetFileName(Path)} ({SizeBytes:N0} bytes): no ABI handshake exports. "
-                + "This build predates Photino_AbiVersion and cannot host a current Photino.NET window.";
+                   + "This build predates Photino_AbiVersion and cannot host a current Photino.NET window.";
 
         var verdict = MatchesPhotinoNet44
             ? "matches Photino.NET 4.4.x"
             : $"does NOT match Photino.NET 4.4.x (expected ABI {KnownAbiVersion}, record {KnownWindowRecordSize})";
 
         return $"{System.IO.Path.GetFileName(Path)} ({SizeBytes:N0} bytes): ABI {AbiVersion}, "
-            + $"window record {WindowRecordSize}, application record {ApplicationRecordSize} - {verdict}.";
+               + $"window record {WindowRecordSize}, application record {ApplicationRecordSize} - {verdict}.";
     }
 }
 
@@ -72,29 +72,23 @@ public static class AbiProbe
     [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
     private static extern nint GetProcAddress(nint module, string name);
 
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate uint VersionExport();
-
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate nuint SizeExport();
-
     /// <summary>Inspects one library. Never throws for a missing file or a library without exports.</summary>
     public static AbiReport Inspect(string path)
     {
-        var full = System.IO.Path.GetFullPath(path);
+        var full = Path.GetFullPath(path);
 
         if (!File.Exists(full))
-            return new AbiReport(full, 0, null, null, null);
+            return new(full, 0, null, null, null);
 
         var size = new FileInfo(full).Length;
         var module = LoadLibraryW(full);
 
         if (module == nint.Zero)
-            return new AbiReport(full, size, null, null, null);
+            return new(full, size, null, null, null);
 
         try
         {
-            return new AbiReport(
+            return new(
                 full,
                 size,
                 Call<uint>(module, "Photino_AbiVersion", out var version) ? version : null,
@@ -125,4 +119,10 @@ public static class AbiProbe
         value = (T)(object)Marshal.GetDelegateForFunctionPointer<SizeExport>(address)();
         return true;
     }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate uint VersionExport();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate nuint SizeExport();
 }

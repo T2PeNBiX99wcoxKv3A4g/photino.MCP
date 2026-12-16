@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Photino.Mcp.Input;
 
 namespace Photino.Mcp.Tools;
 
@@ -58,60 +59,62 @@ internal sealed class JsonArgs(JsonElement root)
             : fallback;
 
     /// <summary>Reads a <c>{ "x": 1, "y": 2 }</c> object.</summary>
-    public Input.ScreenPoint? Point(string name)
+    public ScreenPoint? Point(string name)
     {
         if (!Root.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Object)
             return null;
 
-        var x = value.TryGetProperty("x", out var px) && px.ValueKind == JsonValueKind.Number ? px.GetDouble() : double.NaN;
-        var y = value.TryGetProperty("y", out var py) && py.ValueKind == JsonValueKind.Number ? py.GetDouble() : double.NaN;
+        var x = value.TryGetProperty("x", out var px) && px.ValueKind == JsonValueKind.Number
+            ? px.GetDouble()
+            : double.NaN;
+        var y = value.TryGetProperty("y", out var py) && py.ValueKind == JsonValueKind.Number
+            ? py.GetDouble()
+            : double.NaN;
 
-        return double.IsNaN(x) || double.IsNaN(y) ? null : new Input.ScreenPoint(x, y);
+        return double.IsNaN(x) || double.IsNaN(y) ? null : new ScreenPoint(x, y);
     }
 
-    public Input.MouseButton Button(string name, Input.MouseButton fallback = Input.MouseButton.Left)
+    public MouseButton Button(string name, MouseButton fallback = MouseButton.Left)
     {
         var text = String(name);
 
         return text?.ToLowerInvariant() switch
         {
             null or "" => fallback,
-            "left" => Input.MouseButton.Left,
-            "middle" => Input.MouseButton.Middle,
-            "right" => Input.MouseButton.Right,
-            "back" => Input.MouseButton.Back,
-            "forward" => Input.MouseButton.Forward,
+            "left" => MouseButton.Left,
+            "middle" => MouseButton.Middle,
+            "right" => MouseButton.Right,
+            "back" => MouseButton.Back,
+            "forward" => MouseButton.Forward,
             _ => throw new ToolException($"'{name}' must be one of left, middle, right, back, forward.")
         };
     }
 
-    public Input.InputModifiers Modifiers() => Modifiers("modifiers");
+    public InputModifiers Modifiers() => Modifiers("modifiers");
 
     /// <summary>Accepts either a bitmask number or a list such as <c>["ctrl", "shift"]</c>.</summary>
-    public Input.InputModifiers Modifiers(string name)
+    public InputModifiers Modifiers(string name)
     {
         if (!Root.TryGetProperty(name, out var value))
-            return Input.InputModifiers.None;
+            return InputModifiers.None;
 
         if (value.ValueKind == JsonValueKind.Number)
-            return (Input.InputModifiers)value.GetInt32();
+            return (InputModifiers)value.GetInt32();
 
         if (value.ValueKind != JsonValueKind.Array)
-            return Input.InputModifiers.None;
+            return InputModifiers.None;
 
-        var result = Input.InputModifiers.None;
+        var result = InputModifiers.None;
 
         foreach (var item in value.EnumerateArray())
-        {
             result |= (item.GetString() ?? "").ToLowerInvariant() switch
             {
-                "alt" => Input.InputModifiers.Alt,
-                "ctrl" or "control" => Input.InputModifiers.Control,
-                "meta" or "win" or "cmd" => Input.InputModifiers.Meta,
-                "shift" => Input.InputModifiers.Shift,
-                _ => Input.InputModifiers.None
+                "alt" => InputModifiers.Alt,
+                "ctrl" or "control" => InputModifiers.Control,
+                "meta" or "win" or "cmd" => InputModifiers.Meta,
+                "shift" => InputModifiers.Shift,
+                _ => InputModifiers.None
             };
-        }
 
         return result;
     }

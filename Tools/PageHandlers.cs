@@ -96,7 +96,10 @@ internal static class PageHandlers
         var timeout = Timeout(args, 15000);
 
         await session.EvaluateTextAsync($"window.{DocumentMarker} = true", cancellationToken);
-        await session.Attached.SendAsync("Page.reload", new { ignoreCache }, cancellationToken);
+        await session.Attached.SendAsync("Page.reload", new
+        {
+            ignoreCache
+        }, cancellationToken);
 
         var deadline = DateTime.UtcNow + timeout;
         var stopwatch = Stopwatch.StartNew();
@@ -140,22 +143,22 @@ internal static class PageHandlers
         var maxLength = Math.Max(1, args.Integer("maxLength", 4000));
 
         var script = $$"""
-            (() => {
-                const selector = {{ScriptLiteral(selector)}};
-                const body = document.body;
-                if (selector === null)
-                    return JSON.stringify({ found: true, text: String(body ? body.innerText || '' : '') });
+                       (() => {
+                           const selector = {{ScriptLiteral(selector)}};
+                           const body = document.body;
+                           if (selector === null)
+                               return JSON.stringify({ found: true, text: String(body ? body.innerText || '' : '') });
 
-                let element;
-                try { element = document.querySelector(selector); }
-                catch (error) {
-                    return JSON.stringify({ invalid: String(error && error.message ? error.message : error) });
-                }
+                           let element;
+                           try { element = document.querySelector(selector); }
+                           catch (error) {
+                               return JSON.stringify({ invalid: String(error && error.message ? error.message : error) });
+                           }
 
-                if (!element) return JSON.stringify({ found: false, text: '' });
-                return JSON.stringify({ found: true, text: String(element.innerText || '') });
-            })()
-            """;
+                           if (!element) return JSON.stringify({ found: false, text: '' });
+                           return JSON.stringify({ found: true, text: String(element.innerText || '') });
+                       })()
+                       """;
 
         var json = await EvaluateJsonAsync(session, script, cancellationToken);
 
@@ -181,8 +184,8 @@ internal static class PageHandlers
 
         if (shown.Length < text.Length)
             answer += Environment.NewLine
-                + $"[truncated: showing the first {shown.Length} of {text.Length} characters; "
-                + "raise maxLength for the rest]";
+                      + $"[truncated: showing the first {shown.Length} of {text.Length} characters; "
+                      + "raise maxLength for the rest]";
 
         return ToolCallResult.Text(answer);
     }
@@ -230,16 +233,16 @@ internal static class PageHandlers
         // Both conditions are checked together, because silently polling one of two arguments would
         // make a caller believe the other one had been met as well.
         var script = $$"""
-            (() => {
-                try { return JSON.stringify({ ok: {{string.Join(" && ", checks)}} }); }
-                catch (error) {
-                    return JSON.stringify({
-                        ok: false,
-                        error: String(error && error.message ? error.message : error)
-                    });
-                }
-            })()
-            """;
+                       (() => {
+                           try { return JSON.stringify({ ok: {{string.Join(" && ", checks)}} }); }
+                           catch (error) {
+                               return JSON.stringify({
+                                   ok: false,
+                                   error: String(error && error.message ? error.message : error)
+                               });
+                           }
+                       })()
+                       """;
 
         var stopwatch = Stopwatch.StartNew();
         var deadline = DateTime.UtcNow + timeout;
@@ -277,7 +280,7 @@ internal static class PageHandlers
         var health = await session.HealthAsync(cancellationToken);
 
         var reason = $"{target} was still not satisfied after {Seconds(stopwatch.Elapsed.TotalSeconds)}s "
-            + $"(limit {Seconds(timeout.TotalSeconds)}s).";
+                     + $"(limit {Seconds(timeout.TotalSeconds)}s).";
 
         if (lastError is { Length: > 0 })
             reason += Environment.NewLine + $"The expression threw on the last poll: {lastError}";
@@ -311,52 +314,52 @@ internal static class PageHandlers
         var end = args.Integer("endOffset", -1);
 
         var script = $$"""
-            (() => {
-                let element;
-                try { element = document.querySelector({{ScriptLiteral(selector)}}); }
-                catch (error) {
-                    return JSON.stringify({ invalid: String(error && error.message ? error.message : error) });
-                }
+                       (() => {
+                           let element;
+                           try { element = document.querySelector({{ScriptLiteral(selector)}}); }
+                           catch (error) {
+                               return JSON.stringify({ invalid: String(error && error.message ? error.message : error) });
+                           }
 
-                if (!element) return JSON.stringify({ found: false, selected: '' });
+                           if (!element) return JSON.stringify({ found: false, selected: '' });
 
-                const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-                let first = walker.nextNode();
-                let node = first;
+                           const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+                           let first = walker.nextNode();
+                           let node = first;
 
-                while (node && node.nodeValue.trim().length === 0) node = walker.nextNode();
-                node = node || first;
+                           while (node && node.nodeValue.trim().length === 0) node = walker.nextNode();
+                           node = node || first;
 
-                if (!node) return JSON.stringify({ found: true, selected: '', empty: true });
+                           if (!node) return JSON.stringify({ found: true, selected: '', empty: true });
 
-                const length = node.nodeValue.length;
-                const from = Math.max(0, Math.min({{Number(start)}}, length));
-                let to = {{(end < 0 ? "length" : Number(end))}};
-                to = Math.max(from, Math.min(to, length));
+                           const length = node.nodeValue.length;
+                           const from = Math.max(0, Math.min({{Number(start)}}, length));
+                           let to = {{(end < 0 ? "length" : Number(end))}};
+                           to = Math.max(from, Math.min(to, length));
 
-                const range = document.createRange();
-                range.setStart(node, from);
-                range.setEnd(node, to);
+                           const range = document.createRange();
+                           range.setStart(node, from);
+                           range.setEnd(node, to);
 
-                const selection = window.getSelection();
-                selection.removeAllRanges();
-                selection.addRange(range);
+                           const selection = window.getSelection();
+                           selection.removeAllRanges();
+                           selection.addRange(range);
 
-                let blocked = false;
-                for (let parent = node.parentElement; parent; parent = parent.parentElement) {
-                    if (getComputedStyle(parent).userSelect === 'none') { blocked = true; break; }
-                }
+                           let blocked = false;
+                           for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+                               if (getComputedStyle(parent).userSelect === 'none') { blocked = true; break; }
+                           }
 
-                return JSON.stringify({
-                    found: true,
-                    selected: String(selection.toString()),
-                    covered: String(range.toString()),
-                    blocked: blocked,
-                    start: from,
-                    end: to
-                });
-            })()
-            """;
+                           return JSON.stringify({
+                               found: true,
+                               selected: String(selection.toString()),
+                               covered: String(range.toString()),
+                               blocked: blocked,
+                               start: from,
+                               end: to
+                           });
+                       })()
+                       """;
 
         var json = await EvaluateJsonAsync(session, script, cancellationToken);
 
@@ -386,17 +389,17 @@ internal static class PageHandlers
         var preview = Cut(text, 60);
 
         var answer = $"Selected {text.Length} character(s) in '{selector}' at offsets {from}..{to}: "
-            + Quote(preview);
+                     + Quote(preview);
 
         if (preview.Length < text.Length)
             answer += Environment.NewLine + $"[showing the first {preview.Length} of {text.Length} characters]";
 
         if (selected.Length == 0)
             answer += Environment.NewLine
-                + (blocked
-                    ? "[the browser reports no selected text: the range is inside a user-select: none "
-                      + "subtree, so a copy would take nothing even though the range is set]"
-                    : "[the browser reports no selected text for this range, so a copy would take nothing]");
+                      + (blocked
+                          ? "[the browser reports no selected text: the range is inside a user-select: none "
+                            + "subtree, so a copy would take nothing even though the range is set]"
+                          : "[the browser reports no selected text for this range, so a copy would take nothing]");
 
         return ToolCallResult.Text(answer);
     }
@@ -424,8 +427,8 @@ internal static class PageHandlers
             health = await session.HealthAsync(cancellationToken);
 
             var moved = replaced
-                || (previousHref is { Length: > 0 } && health is { Href.Length: > 0 }
-                    && health.Href != previousHref);
+                        || previousHref is { Length: > 0 } && health is { Href.Length: > 0 }
+                                                           && health.Href != previousHref;
 
             if (moved && health is { ReadyState: "complete" })
                 return (true, replaced, health);
@@ -444,13 +447,13 @@ internal static class PageHandlers
         CancellationToken cancellationToken)
     {
         var script = $$"""
-            (() => {
-                try { return JSON.stringify({ ok: document.querySelector({{ScriptLiteral(selector)}}) !== null }); }
-                catch (error) {
-                    return JSON.stringify({ invalid: String(error && error.message ? error.message : error) });
-                }
-            })()
-            """;
+                       (() => {
+                           try { return JSON.stringify({ ok: document.querySelector({{ScriptLiteral(selector)}}) !== null }); }
+                           catch (error) {
+                               return JSON.stringify({ invalid: String(error && error.message ? error.message : error) });
+                           }
+                       })()
+                       """;
 
         var json = await EvaluateJsonAsync(session, script, cancellationToken);
 
@@ -500,7 +503,9 @@ internal static class PageHandlers
     private static string Cut(string text, int length) =>
         text.Length <= length
             ? text
-            : char.IsHighSurrogate(text[length - 1]) ? text[..(length - 1)] : text[..length];
+            : char.IsHighSurrogate(text[length - 1])
+                ? text[..(length - 1)]
+                : text[..length];
 
     /// <summary>Quotes a preview so newlines and tabs in page text stay visible in the reply.</summary>
     private static string Quote(string text) =>

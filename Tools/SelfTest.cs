@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Photino.Mcp.Input;
 using Photino.Mcp.Mcp;
@@ -51,7 +52,7 @@ public sealed partial class PhotinoToolHost
             cancellationToken: cancellationToken);
 
         // 4. double click
-        await input.ClickAsync(boxes["dbl"].X, boxes["dbl"].Y, MouseButton.Left, clickCount: 2,
+        await input.ClickAsync(boxes["dbl"].X, boxes["dbl"].Y, MouseButton.Left, 2,
             cancellationToken: cancellationToken);
 
         // 5. drag with the button held, through the dragged square and into the drop zone
@@ -59,8 +60,8 @@ public sealed partial class PhotinoToolHost
         var dragTo = new ScreenPoint(boxes["dragdst"].X, boxes["dragdst"].Y);
 
         await input.MoveAsync(dragFrom.X, dragFrom.Y, cancellationToken: cancellationToken);
-        await input.DragAsync([dragFrom, dragTo], MouseButton.Left, stepsPerSegment: 8,
-            stepDelayMs: 20, cancellationToken: cancellationToken);
+        await input.DragAsync([dragFrom, dragTo], MouseButton.Left, 8,
+            20, cancellationToken);
 
         // 6. wheel over the scroll box
         await input.MoveAsync(boxes["scroll"].X, boxes["scroll"].Y, cancellationToken: cancellationToken);
@@ -75,21 +76,21 @@ public sealed partial class PhotinoToolHost
         if (line is { } first)
         {
             probe = await _session.EvaluateTextAsync($$"""
-                (() => {
-                    const at = document.elementFromPoint({{first.StartX.ToString(System.Globalization.CultureInfo.InvariantCulture)}}, {{first.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}});
-                    const el = document.getElementById('text');
-                    const style = getComputedStyle(el);
-                    const caret = document.caretRangeFromPoint
-                        ? document.caretRangeFromPoint({{first.StartX.ToString(System.Globalization.CultureInfo.InvariantCulture)}}, {{first.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}})
-                        : null;
-                    return JSON.stringify({
-                        at: at ? (at.id || at.tagName) : 'none',
-                        userSelect: style.userSelect || style.webkitUserSelect,
-                        caretOffset: caret ? caret.startOffset : -1,
-                        textLength: (el.textContent || '').length
-                    });
-                })()
-                """, cancellationToken) ?? "null";
+                                                       (() => {
+                                                           const at = document.elementFromPoint({{first.StartX.ToString(CultureInfo.InvariantCulture)}}, {{first.Y.ToString(CultureInfo.InvariantCulture)}});
+                                                           const el = document.getElementById('text');
+                                                           const style = getComputedStyle(el);
+                                                           const caret = document.caretRangeFromPoint
+                                                               ? document.caretRangeFromPoint({{first.StartX.ToString(CultureInfo.InvariantCulture)}}, {{first.Y.ToString(CultureInfo.InvariantCulture)}})
+                                                               : null;
+                                                           return JSON.stringify({
+                                                               at: at ? (at.id || at.tagName) : 'none',
+                                                               userSelect: style.userSelect || style.webkitUserSelect,
+                                                               caretOffset: caret ? caret.startOffset : -1,
+                                                               textLength: (el.textContent || '').length
+                                                           });
+                                                       })()
+                                                       """, cancellationToken) ?? "null";
 
             await input.MoveAsync(first.StartX, first.Y, cancellationToken: cancellationToken);
             await input.ButtonAsync(MouseButton.Left, true, first.StartX, first.Y, cancellationToken: cancellationToken);
@@ -120,7 +121,7 @@ public sealed partial class PhotinoToolHost
         if (line is { } word)
         {
             await _session.EvaluateTextAsync("window.getSelection().removeAllRanges(); 'ok'", cancellationToken);
-            await input.ClickAsync(word.StartX + 40, word.Y, MouseButton.Left, clickCount: 2,
+            await input.ClickAsync(word.StartX + 40, word.Y, MouseButton.Left, 2,
                 cancellationToken: cancellationToken);
             await Task.Delay(200, cancellationToken);
 
@@ -141,8 +142,8 @@ public sealed partial class PhotinoToolHost
 
         var report = BuildReport(log, scrollTop, menuShown, selectionLength, dragSelection, cursorBefore, cursorAfter);
         var text = report.Text + Environment.NewLine
-            + $"selection probe: {probe} (mid-drag {midDragLength ?? "?"}, drag release {dragSelection ?? "?"}, "
-            + $"double click {selectionLength ?? "?"})";
+                               + $"selection probe: {probe} (mid-drag {midDragLength ?? "?"}, drag release {dragSelection ?? "?"}, "
+                               + $"double click {selectionLength ?? "?"})";
 
         if (keepTestPage is false)
         {
@@ -154,7 +155,7 @@ public sealed partial class PhotinoToolHost
 
         return report.Passed
             ? ToolCallResult.Text(text)
-            : new ToolCallResult([ContentBlock.FromText(text)], true);
+            : new([ContentBlock.FromText(text)], true);
     }
 
     /// <summary>
@@ -165,23 +166,23 @@ public sealed partial class PhotinoToolHost
     private async Task<TextLine?> ReadTextLineAsync(CancellationToken cancellationToken)
     {
         const string script = """
-            (() => {
-                const element = document.getElementById('text');
-                if (!element) return JSON.stringify({ found: false });
-                const range = document.createRange();
-                range.selectNodeContents(element);
-                const lines = Array.from(range.getClientRects()).filter(rect => rect.width > 4);
-                if (lines.length === 0) return JSON.stringify({ found: false });
-                const first = lines[0];
-                return JSON.stringify({
-                    found: true,
-                    startX: first.left + 2,
-                    endX: first.right - 2,
-                    y: first.top + first.height / 2,
-                    lines: lines.length
-                });
-            })()
-            """;
+                              (() => {
+                                  const element = document.getElementById('text');
+                                  if (!element) return JSON.stringify({ found: false });
+                                  const range = document.createRange();
+                                  range.selectNodeContents(element);
+                                  const lines = Array.from(range.getClientRects()).filter(rect => rect.width > 4);
+                                  if (lines.length === 0) return JSON.stringify({ found: false });
+                                  const first = lines[0];
+                                  return JSON.stringify({
+                                      found: true,
+                                      startX: first.left + 2,
+                                      endX: first.right - 2,
+                                      y: first.top + first.height / 2,
+                                      lines: lines.length
+                                  });
+                              })()
+                              """;
 
         var json = await _session.EvaluateTextAsync(script, cancellationToken);
 
@@ -203,25 +204,25 @@ public sealed partial class PhotinoToolHost
     private async Task<Dictionary<string, Box>> ReadBoxesAsync(CancellationToken cancellationToken)
     {
         const string script = """
-            (() => {
-                const ids = ['hover', 'lclick', 'rclick', 'dbl', 'dragsrc', 'dragdst', 'scroll', 'text'];
-                const boxes = {};
-                for (const id of ids) {
-                    const element = document.getElementById(id);
-                    if (!element) continue;
-                    const rect = element.getBoundingClientRect();
-                    boxes[id] = {
-                        x: rect.left + rect.width / 2,
-                        y: rect.top + rect.height / 2,
-                        left: rect.left,
-                        top: rect.top,
-                        width: rect.width,
-                        height: rect.height
-                    };
-                }
-                return JSON.stringify(boxes);
-            })()
-            """;
+                              (() => {
+                                  const ids = ['hover', 'lclick', 'rclick', 'dbl', 'dragsrc', 'dragdst', 'scroll', 'text'];
+                                  const boxes = {};
+                                  for (const id of ids) {
+                                      const element = document.getElementById(id);
+                                      if (!element) continue;
+                                      const rect = element.getBoundingClientRect();
+                                      boxes[id] = {
+                                          x: rect.left + rect.width / 2,
+                                          y: rect.top + rect.height / 2,
+                                          left: rect.left,
+                                          top: rect.top,
+                                          width: rect.width,
+                                          height: rect.height
+                                      };
+                                  }
+                                  return JSON.stringify(boxes);
+                              })()
+                              """;
 
         var json = await _session.EvaluateTextAsync(script, cancellationToken);
 
@@ -235,7 +236,7 @@ public sealed partial class PhotinoToolHost
         foreach (var property in document.RootElement.EnumerateObject())
         {
             var value = property.Value;
-            result[property.Name] = new Box(
+            result[property.Name] = new(
                 value.GetProperty("x").GetDouble(),
                 value.GetProperty("y").GetDouble(),
                 value.GetProperty("left").GetDouble(),
@@ -265,7 +266,7 @@ public sealed partial class PhotinoToolHost
             var buttons = TryInteger(entry, "buttons");
             var length = TryInteger(entry, "length");
 
-            events.Add(new RecordedEvent(name, trusted, overDst, detail, buttons, length));
+            events.Add(new(name, trusted, overDst, detail, buttons, length));
         }
 
         return events;
@@ -336,7 +337,7 @@ public sealed partial class PhotinoToolHost
         lines.Add($"context menu after the right click: {menuShown ?? "unknown"}");
         lines.Add(passed ? "RESULT: all checks passed" : "RESULT: at least one check failed");
 
-        return new SelfTestReport(passed, string.Join(Environment.NewLine, lines));
+        return new(passed, string.Join(Environment.NewLine, lines));
 
         bool Has(string name) => log.Any(record => record.Name == name);
 
@@ -347,7 +348,12 @@ public sealed partial class PhotinoToolHost
 
     private readonly record struct TextLine(double StartX, double EndX, double Y);
 
-    private readonly record struct RecordedEvent(string Name, bool? Trusted, bool? OverDst, int? Detail, int? Buttons,
+    private readonly record struct RecordedEvent(
+        string Name,
+        bool? Trusted,
+        bool? OverDst,
+        int? Detail,
+        int? Buttons,
         int? Length);
 
     private readonly record struct SelfTestReport(bool Passed, string Text);

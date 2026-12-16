@@ -86,11 +86,9 @@ internal static class NativeHandlers
                 return ToolCallResult.Error(Missing(query, found, "control"));
 
             if (found.Controls.Count <= index)
-            {
                 return ToolCallResult.Error(
                     $"only {found.Controls.Count} control(s) matched, so index {index} does not exist. "
                     + "Call native_find to see what did match.");
-            }
 
             var target = found.Controls[index];
             var outcome = await Task.Run(() => NativeAutomation.Invoke(target), cancellationToken);
@@ -130,7 +128,6 @@ internal static class NativeHandlers
         var windows = NativeWindows.Enumerate(processId, titleHint);
 
         if (windows.Count == 0)
-        {
             return ToolCallResult.Error(
                 processId is { } empty
                     ? $"no top-level window belongs to process {empty} or any process it started. "
@@ -139,7 +136,6 @@ internal static class NativeHandlers
                     : "no top-level window matched: no menu is open, no dialog is showing, and no window "
                       + "belongs to the foreground application. Call session_info to check that a target is "
                       + "attached, or pass processId to list one application's windows.");
-        }
 
         var builder = new StringBuilder();
         builder.AppendLine(processId is { } root
@@ -165,8 +161,10 @@ internal static class NativeHandlers
     {
         var builder = new StringBuilder();
 
-        builder.AppendLine("hwnd        pid     vis  kind          class                          rect                 process");
-        builder.AppendLine("----------  ------  ---  ------------  -----------------------------  -------------------  ----------------------------");
+        builder.AppendLine(
+            "hwnd        pid     vis  kind          class                          rect                 process");
+        builder.AppendLine(
+            "----------  ------  ---  ------------  -----------------------------  -------------------  ----------------------------");
 
         foreach (var window in windows)
         {
@@ -193,12 +191,10 @@ internal static class NativeHandlers
         var menuWindow = NativePopupMenu.FindOpenMenu(processId);
 
         if (menuWindow == 0)
-        {
             return ToolCallResult.Error(
                 "no native popup menu is open (no visible #32768 window). Open the menu first - a right "
                 + "click in the application, or whatever it uses to show its shell menu - and call native_menu "
                 + "again while it is up. If the menu belongs to a process this server did not guess, pass processId.");
-        }
 
         var items = NativePopupMenu.Items(NativePopupMenu.MenuHandle(menuWindow)) is { Count: > 0 } native
             ? native
@@ -215,15 +211,13 @@ internal static class NativeHandlers
                 return ToolCallResult.Error(viaAutomation.Problem);
 
             if (viaAutomation.Controls.Count == 0)
-            {
                 return ToolCallResult.Error(
                     $"the menu window 0x{menuWindow:X} answered neither MN_GETHMENU with rows nor UI Automation "
                     + "with items, so there is nothing to list. The menu may have closed between the two reads; "
                     + "call native_menu again while it is open.");
-            }
 
             builder.AppendLine("The menu window did not answer MN_GETHMENU, so its rows were read through "
-                + "UI Automation: no command ids and no separators are available this way.");
+                               + "UI Automation: no command ids and no separators are available this way.");
             builder.AppendLine();
 
             for (var index = 0; index < viaAutomation.Controls.Count; index++)
@@ -242,7 +236,7 @@ internal static class NativeHandlers
 
         builder.AppendLine();
         builder.Append("Choose one with native_menu action=click, either text=<substring> or index=<the number "
-            + "above>. Clicking posts the command the menu would have posted itself; the pointer does not move.");
+                       + "above>. Clicking posts the command the menu would have posted itself; the pointer does not move.");
 
         return ToolCallResult.Text(builder.ToString());
     }
@@ -253,11 +247,9 @@ internal static class NativeHandlers
         var menuWindow = NativePopupMenu.FindOpenMenu(processId);
 
         if (menuWindow == 0)
-        {
             return ToolCallResult.Error(
                 "no native popup menu is open (no visible #32768 window), so there is nothing to click. "
                 + "Open the application's menu first and call native_menu with action=click while it is up.");
-        }
 
         var wanted = args.String("text");
         var requestedIndex = args.Integer("index", 0);
@@ -273,22 +265,18 @@ internal static class NativeHandlers
                 : -1;
 
         if (chosen < 0)
-        {
             return ToolCallResult.Error(wanted is { Length: > 0 } text
                 ? $"no item of the open menu contains '{text}'. The menu has: "
                   + string.Join("; ", items.Select(item => $"'{item.Text}'")) + "."
                 : $"index {requestedIndex} is outside the menu, which has {items.Count} item(s). "
                   + "Call native_menu action=list to see them.");
-        }
 
         var item = items[chosen];
 
         if (!item.Enabled)
-        {
             return ToolCallResult.Error(
                 $"'{item.Text}' is greyed out in the open menu, so the application would refuse it. "
                 + "Nothing was posted.");
-        }
 
         var attempts = new List<string>();
 
@@ -304,23 +292,19 @@ internal static class NativeHandlers
         attempts.Add(posted.Detail);
 
         if (posted.Ok && NativePopupMenu.Dismiss(menuWindow))
-        {
             return ToolCallResult.Text(
                 $"Clicked '{item.Text}' through {posted.Route}: {posted.Detail} The menu stayed open, so it "
                 + "was dismissed with Escape and the posted command runs once, as soon as the application "
                 + "returns from TrackPopupMenu. If this application ignores WM_COMMAND while its menu is up - "
                 + "one that acts on the id TrackPopupMenu returns does - then nothing ran, and native_menu "
                 + "cannot tell the difference from here. Verify the effect before relying on it.");
-        }
 
         // Route (b): keyboard navigation, for a menu that could not be given a command at all.
         var keys = NativePopupMenu.PressKeys(menuWindow, items, chosen);
 
         if (keys.Closed)
-        {
             return ToolCallResult.Text($"Clicked '{item.Text}' through {keys.Route}: {keys.Detail} "
-                + $"{Environment.NewLine}Tried before that: {string.Join("; ", attempts)}");
-        }
+                                       + $"{Environment.NewLine}Tried before that: {string.Join("; ", attempts)}");
 
         attempts.Add(keys.Detail);
 
@@ -329,10 +313,8 @@ internal static class NativeHandlers
         attempts.Add(automation.Ok ? automation.Detail : "UI Automation: " + automation.Detail);
 
         if (automation.Ok && !NativePopupMenu.IsOpen(menuWindow))
-        {
             return ToolCallResult.Text($"Clicked '{item.Text}' through UI Automation: {automation.Detail} "
-                + $"{Environment.NewLine}Tried before that: {string.Join("; ", attempts)}");
-        }
+                                       + $"{Environment.NewLine}Tried before that: {string.Join("; ", attempts)}");
 
         var dismissed = NativePopupMenu.Dismiss(menuWindow);
 
@@ -355,27 +337,23 @@ internal static class NativeHandlers
                 return ToolCallResult.Error(found.Problem);
 
             if (found.Controls.Count == 0)
-            {
                 return ToolCallResult.Error(
                     "the menu window did not answer MN_GETHMENU with any row, and UI Automation did not see the "
                     + "item " + (byText ? $"containing '{wanted}'" : $"at index {requestedIndex}")
                     + " either. Call native_menu action=list to see what the menu does expose.");
-            }
 
             var index = byText ? 0 : requestedIndex;
 
             if (index >= found.Controls.Count)
-            {
                 return ToolCallResult.Error(
                     $"index {requestedIndex} is outside the menu, which exposes {found.Controls.Count} item(s) "
                     + "through UI Automation.");
-            }
 
             var outcome = await Task.Run(() => NativeAutomation.Invoke(found.Controls[index]), cancellationToken);
 
             return outcome.Ok
                 ? ToolCallResult.Text($"{outcome.Route}: {outcome.Detail} (the menu did not answer "
-                    + "MN_GETHMENU, so this went through UI Automation instead)")
+                                      + "MN_GETHMENU, so this went through UI Automation instead)")
                 : ToolCallResult.Error(outcome.Detail);
         }
         finally
@@ -395,7 +373,10 @@ internal static class NativeHandlers
 
         while (true)
         {
-            var found = await NativeAutomation.FindAsync(query with { Timeout = TimeSpan.Zero }, cancellationToken);
+            var found = await NativeAutomation.FindAsync(query with
+            {
+                Timeout = TimeSpan.Zero
+            }, cancellationToken);
 
             if (found.Problem is not null || found.Controls.Count > needed || DateTime.UtcNow >= deadline)
                 return found;
@@ -411,7 +392,7 @@ internal static class NativeHandlers
     {
         var type = args.String("controlType");
 
-        return new NativeQuery(
+        return new(
             args.String("name"),
             type is { Length: > 0 } text
                 ? NativeControlTypes.Id(text) ?? throw new ToolException(
@@ -461,14 +442,12 @@ internal static class NativeHandlers
         var typed = query.ControlType is { } type ? $" of type {NativeControlTypes.Name((uint)type)}" : "";
 
         var text = $"no native {what}{typed}{named} appeared within {query.Timeout.TotalMilliseconds:0} ms; "
-            + $"{found.Visited} element(s) were read.";
+                   + $"{found.Visited} element(s) were read.";
 
         if (query.ProcessId is null)
-        {
             text += " No processId was given, so only the interesting windows of the whole desktop were read: "
-                + "open menus, dialogs, the foreground window and windows whose title matches the attached one. "
-                + "Pass processId when the control is inside an ordinary application window.";
-        }
+                    + "open menus, dialogs, the foreground window and windows whose title matches the attached one. "
+                    + "Pass processId when the control is inside an ordinary application window.";
 
         return text;
     }
@@ -476,10 +455,8 @@ internal static class NativeHandlers
     private static void AppendTruncation(StringBuilder builder, NativeSearchResult found)
     {
         if (found.Truncated)
-        {
             builder.AppendLine("The scan stopped at its budget, and more controls may exist below what was read. "
-                + "Narrow the search with controlType or processId.");
-        }
+                               + "Narrow the search with controlType or processId.");
     }
 
     private static void AppendScope(StringBuilder builder, int? processId, string? titleHint)
@@ -506,4 +483,3 @@ internal static class NativeHandlers
         return single.Length <= length ? single : single[..length] + "...";
     }
 }
-

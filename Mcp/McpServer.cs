@@ -7,14 +7,14 @@ using System.Text.Json;
 namespace Photino.Mcp.Mcp;
 
 /// <summary>
-/// The transport half of the MCP server: it owns the stdio JSON-RPC loop and turns the
-/// <see cref="IMcpToolHost"/> contract into protocol messages.
+///     The transport half of the MCP server: it owns the stdio JSON-RPC loop and turns the
+///     <see cref="IMcpToolHost" /> contract into protocol messages.
 /// </summary>
 /// <remarks>
-/// The loop is deliberately serial: a tool call is awaited inline, so a long drag blocks the next
-/// request. That is acceptable for v1 and keeps the state machine trivial to reason about. Nothing
-/// but JSON-RPC frames is written to the output stream; diagnostics go to stderr, because the client
-/// parses stdout and a stray line corrupts the session.
+///     The loop is deliberately serial: a tool call is awaited inline, so a long drag blocks the next
+///     request. That is acceptable for v1 and keeps the state machine trivial to reason about. Nothing
+///     but JSON-RPC frames is written to the output stream; diagnostics go to stderr, because the client
+///     parses stdout and a stray line corrupts the session.
 /// </remarks>
 public static class McpServer
 {
@@ -36,8 +36,8 @@ public static class McpServer
     private const int InternalErrorCode = -32603;
 
     /// <summary>
-    /// Schema handed to the host when a call omits <c>arguments</c>. The backing document is never
-    /// disposed on purpose: it lives for the process and the element stays valid.
+    ///     Schema handed to the host when a call omits <c>arguments</c>. The backing document is never
+    ///     disposed on purpose: it lives for the process and the element stays valid.
     /// </summary>
     private static readonly JsonElement EmptyArguments = JsonDocument.Parse("{}").RootElement;
 
@@ -51,17 +51,17 @@ public static class McpServer
     });
 
     /// <summary>
-    /// Runs the newline-delimited JSON-RPC 2.0 loop until stdin closes or
-    /// <paramref name="cancellationToken"/> fires.
+    ///     Runs the newline-delimited JSON-RPC 2.0 loop until stdin closes or
+    ///     <paramref name="cancellationToken" /> fires.
     /// </summary>
     /// <param name="input">Client-to-server byte stream, normally stdin; one JSON object per line in UTF-8.</param>
     /// <param name="output">Server-to-client byte stream, normally stdout; flushed after every frame.</param>
     /// <param name="host">Supplies the tool list and executes tool calls.</param>
     /// <param name="cancellationToken">Ends the loop; the returned task then completes successfully.</param>
     /// <remarks>
-    /// Cancellation and a closed stream both count as a normal shutdown, not a fault, so the caller can
-    /// exit with code 0 when the client disconnects. A failing tool or a broken line never ends the
-    /// loop; only a dead stream does.
+    ///     Cancellation and a closed stream both count as a normal shutdown, not a fault, so the caller can
+    ///     exit with code 0 when the client disconnects. A failing tool or a broken line never ends the
+    ///     loop; only a dead stream does.
     /// </remarks>
     public static async Task RunAsync(Stream input, Stream output, IMcpToolHost host,
         CancellationToken cancellationToken = default)
@@ -71,8 +71,8 @@ public static class McpServer
         ArgumentNullException.ThrowIfNull(host);
 
         // A byte order mark is tolerated on the first line, but no BOM is ever written back.
-        using var reader = new StreamReader(input, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true,
-            bufferSize: 8192, leaveOpen: true);
+        using var reader = new StreamReader(input, new UTF8Encoding(false), true,
+            8192, true);
 
         while (true)
         {
@@ -138,8 +138,8 @@ public static class McpServer
     }
 
     /// <summary>
-    /// Handles one line. Returns the frame to write, or <see langword="null"/> when nothing must be
-    /// sent, which is every notification and every unaddressable message.
+    ///     Handles one line. Returns the frame to write, or <see langword="null" /> when nothing must be
+    ///     sent, which is every notification and every unaddressable message.
     /// </summary>
     private static async Task<byte[]?> HandleMessageAsync(string line, IMcpToolHost host,
         CancellationToken cancellationToken)
@@ -160,7 +160,8 @@ public static class McpServer
             var root = document.RootElement;
 
             if (root.ValueKind != JsonValueKind.Object)
-                return BuildErrorReply(null, InvalidRequestCode, "Invalid Request: a JSON-RPC message must be an object.");
+                return BuildErrorReply(null, InvalidRequestCode,
+                    "Invalid Request: a JSON-RPC message must be an object.");
 
             // No id means a notification, or a message so broken that answering would only confuse the
             // client. Both are ignored silently, as the protocol requires.
@@ -168,7 +169,8 @@ public static class McpServer
 
             var method = TryGetMethod(root);
             if (method is null)
-                return BuildErrorReply(id, InvalidRequestCode, "Invalid Request: the \"method\" member must be a string.");
+                return BuildErrorReply(id, InvalidRequestCode,
+                    "Invalid Request: the \"method\" member must be a string.");
 
             try
             {
@@ -232,7 +234,7 @@ public static class McpServer
         });
     }
 
-    /// <summary>Serialises <see cref="IMcpToolHost.GetTools"/> as MCP tool definitions.</summary>
+    /// <summary>Serialises <see cref="IMcpToolHost.GetTools" /> as MCP tool definitions.</summary>
     private static byte[] BuildToolsListReply(JsonElement id, IMcpToolHost host)
     {
         var tools = host.GetTools();
@@ -257,8 +259,8 @@ public static class McpServer
     }
 
     /// <summary>
-    /// Runs one tool call. A throwing tool becomes an <c>isError</c> result rather than a JSON-RPC
-    /// error, because the protocol wants tool failures visible to the model instead of the client.
+    ///     Runs one tool call. A throwing tool becomes an <c>isError</c> result rather than a JSON-RPC
+    ///     error, because the protocol wants tool failures visible to the model instead of the client.
     /// </summary>
     private static async Task<byte[]?> HandleToolCallAsync(JsonElement id, JsonElement root,
         IMcpToolHost host, CancellationToken cancellationToken)
@@ -267,7 +269,8 @@ public static class McpServer
             return BuildErrorReply(id, InvalidParamsCode, "Invalid params: \"tools/call\" requires a params object.");
 
         if (!parameters.TryGetProperty("name", out var nameElement) || nameElement.ValueKind != JsonValueKind.String
-            || nameElement.GetString() is not { Length: > 0 } name)
+                                                                    || nameElement.GetString() is not
+                                                                        { Length: > 0 } name)
             return BuildErrorReply(id, InvalidParamsCode, "Invalid params: \"tools/call\" requires a tool name.");
 
         var arguments = parameters.TryGetProperty("arguments", out var rawArguments)
@@ -296,9 +299,7 @@ public static class McpServer
             writer.WriteStartObject();
             writer.WriteStartArray("content");
             foreach (var block in result.Content ?? [])
-            {
                 WriteContentBlock(writer, block);
-            }
 
             writer.WriteEndArray();
             writer.WriteBoolean("isError", result.IsError);
@@ -405,9 +406,9 @@ public static class McpServer
             : null;
 
     /// <summary>
-    /// Echoes the client's protocol version when it is a real date-shaped revision, so a client that
-    /// asks for an older revision is answered in its own terms; otherwise falls back to the version
-    /// this server implements.
+    ///     Echoes the client's protocol version when it is a real date-shaped revision, so a client that
+    ///     asks for an older revision is answered in its own terms; otherwise falls back to the version
+    ///     this server implements.
     /// </summary>
     private static string NegotiateProtocolVersion(JsonElement root)
     {
@@ -427,8 +428,8 @@ public static class McpServer
     }
 
     /// <summary>
-    /// stderr only: stdout belongs to the protocol, so a stray WriteLine there would break the client's
-    /// parser. Kept trivial so it can never throw on a redirected or closed handle.
+    ///     stderr only: stdout belongs to the protocol, so a stray WriteLine there would break the client's
+    ///     parser. Kept trivial so it can never throw on a redirected or closed handle.
     /// </summary>
     private static class Diagnostics
     {

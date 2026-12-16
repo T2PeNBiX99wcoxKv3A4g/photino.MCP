@@ -53,6 +53,13 @@ public sealed class PhotinoSession : IAsyncDisposable
         Input ?? throw new InvalidOperationException(
             "No target is attached. Call session_attach (or session_launch) first.");
 
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        await DetachAsync();
+        _gate.Dispose();
+    }
+
     /// <summary>
     ///     Starts the application with a DevTools port and waits until the port answers.
     /// </summary>
@@ -91,7 +98,7 @@ public sealed class PhotinoSession : IAsyncDisposable
         startInfo.Environment["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = argumentText;
 
         var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException($"the process did not start: {executablePath}");
+                      ?? throw new InvalidOperationException($"the process did not start: {executablePath}");
 
         int port;
 
@@ -117,10 +124,10 @@ public sealed class PhotinoSession : IAsyncDisposable
         }
 
         var discovered = await DevToolsLocator.WaitForPortAsync(process.Id, timeout, cancellationToken)
-            ?? throw new TimeoutException(
-                $"no DevTools port appeared under process {process.Id} within {timeout.TotalSeconds:0.#}s. "
-                + "The application may already be running as another instance, in which case this launch "
-                + "exited immediately.");
+                         ?? throw new TimeoutException(
+                             $"no DevTools port appeared under process {process.Id} within {timeout.TotalSeconds:0.#}s. "
+                             + "The application may already be running as another instance, in which case this launch "
+                             + "exited immediately.");
 
         port = discovered;
 
@@ -186,13 +193,13 @@ public sealed class PhotinoSession : IAsyncDisposable
             {
                 null => "The page did not answer a readiness check; it may still be loading.",
                 { IsErrorPage: true } => "The target is showing the browser's own error page, not the "
-                    + "application's UI. In a debug build that usually means the UI dev server "
-                    + "(for example Vite on port 3100) is not running.",
+                                         + "application's UI. In a debug build that usually means the UI dev server "
+                                         + "(for example Vite on port 3100) is not running.",
                 { NodeCount: < 10 } => "The page has very few elements; it may not have finished loading.",
                 _ => null
             };
 
-            return new AttachResult(target, browserVersion, health, warning);
+            return new(target, browserVersion, health, warning);
         }
         finally
         {
@@ -208,16 +215,16 @@ public sealed class PhotinoSession : IAsyncDisposable
     public async Task<PageHealth?> HealthAsync(CancellationToken cancellationToken)
     {
         const string script = """
-            (() => {
-                const nodes = document.querySelectorAll('*').length;
-                return JSON.stringify({
-                    href: String(location.href),
-                    ready: String(document.readyState),
-                    nodes: nodes,
-                    error: String(location.protocol) === 'chrome-error:'
-                });
-            })()
-            """;
+                              (() => {
+                                  const nodes = document.querySelectorAll('*').length;
+                                  return JSON.stringify({
+                                      href: String(location.href),
+                                      ready: String(document.readyState),
+                                      nodes: nodes,
+                                      error: String(location.protocol) === 'chrome-error:'
+                                  });
+                              })()
+                              """;
 
         try
         {
@@ -229,7 +236,7 @@ public sealed class PhotinoSession : IAsyncDisposable
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
 
-            return new PageHealth(
+            return new(
                 root.GetProperty("href").GetString() ?? "",
                 root.GetProperty("ready").GetString() ?? "",
                 root.GetProperty("nodes").GetInt32(),
@@ -275,7 +282,10 @@ public sealed class PhotinoSession : IAsyncDisposable
     /// <summary>Navigates the target and waits for the new document to finish loading.</summary>
     public async Task<bool> NavigateAsync(string url, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        await Attached.SendAsync("Page.navigate", new { url }, cancellationToken);
+        await Attached.SendAsync("Page.navigate", new
+        {
+            url
+        }, cancellationToken);
 
         var deadline = DateTime.UtcNow + timeout;
 
@@ -321,12 +331,5 @@ public sealed class PhotinoSession : IAsyncDisposable
         {
             _gate.Release();
         }
-    }
-
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        await DetachAsync();
-        _gate.Dispose();
     }
 }

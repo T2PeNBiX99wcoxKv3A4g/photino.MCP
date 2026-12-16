@@ -49,25 +49,20 @@ public sealed class CdpConnection : ICdpConnection
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    private readonly ClientWebSocket _socket;
+    private readonly CancellationTokenSource _lifetime = new();
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly SemaphoreSlim _sendGate = new(1, 1);
-    private readonly CancellationTokenSource _lifetime = new();
-    private Task? _receiveLoop;
-    private long _lastRequestId;
+
+    private readonly ClientWebSocket _socket;
     private int _closed;
+    private long _lastRequestId;
+    private Task? _receiveLoop;
 
     private CdpConnection(CdpTarget target, ClientWebSocket socket)
     {
         Target = target;
         _socket = socket;
     }
-
-    /// <inheritdoc />
-    public CdpTarget Target { get; }
-
-    /// <inheritdoc />
-    public event Action<string, JsonElement>? EventReceived;
 
     /// <summary>
     ///     How long one command may stay unanswered before it is abandoned.
@@ -79,41 +74,11 @@ public sealed class CdpConnection : ICdpConnection
     /// </remarks>
     public TimeSpan CommandTimeout { get; set; } = DefaultCommandTimeout;
 
-    /// <summary>
-    ///     Attaches to the target's DevTools WebSocket.
-    /// </summary>
-    /// <exception cref="CdpException">
-    ///     The target's URL is not a WebSocket URL, or the socket could not be opened.
-    /// </exception>
-    public static async Task<CdpConnection> ConnectAsync(CdpTarget target,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(target);
+    /// <inheritdoc />
+    public CdpTarget Target { get; }
 
-        if (!Uri.TryCreate(target.WebSocketDebuggerUrl, UriKind.Absolute, out var endpoint) ||
-            (endpoint.Scheme != Uri.UriSchemeWs && endpoint.Scheme != Uri.UriSchemeWss))
-            throw new CdpException($"'{target.WebSocketDebuggerUrl}' is not a WebSocket URL.");
-
-        var socket = new ClientWebSocket();
-        try
-        {
-            await socket.ConnectAsync(endpoint, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            socket.Dispose();
-            throw;
-        }
-        catch (Exception ex)
-        {
-            socket.Dispose();
-            throw new CdpException($"Could not connect to the DevTools socket of target {target}: {ex.Message}");
-        }
-
-        var connection = new CdpConnection(target, socket);
-        connection._receiveLoop = connection.RunReceiveLoopAsync(connection._lifetime.Token);
-        return connection;
-    }
+    /// <inheritdoc />
+    public event Action<string, JsonElement>? EventReceived;
 
     /// <inheritdoc />
     /// <remarks>
@@ -194,7 +159,6 @@ public sealed class CdpConnection : ICdpConnection
         await CloseAsync().ConfigureAwait(false);
 
         if (_receiveLoop is { } loop)
-        {
             try
             {
                 await loop.ConfigureAwait(false);
@@ -203,7 +167,42 @@ public sealed class CdpConnection : ICdpConnection
             {
                 Log($"The receive loop ended with '{ex.Message}'.");
             }
+    }
+
+    /// <summary>
+    ///     Attaches to the target's DevTools WebSocket.
+    /// </summary>
+    /// <exception cref="CdpException">
+    ///     The target's URL is not a WebSocket URL, or the socket could not be opened.
+    /// </exception>
+    public static async Task<CdpConnection> ConnectAsync(CdpTarget target,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+
+        if (!Uri.TryCreate(target.WebSocketDebuggerUrl, UriKind.Absolute, out var endpoint) ||
+            endpoint.Scheme != Uri.UriSchemeWs && endpoint.Scheme != Uri.UriSchemeWss)
+            throw new CdpException($"'{target.WebSocketDebuggerUrl}' is not a WebSocket URL.");
+
+        var socket = new ClientWebSocket();
+        try
+        {
+            await socket.ConnectAsync(endpoint, cancellationToken).ConfigureAwait(false);
         }
+        catch (OperationCanceledException)
+        {
+            socket.Dispose();
+            throw;
+        }
+        catch (Exception ex)
+        {
+            socket.Dispose();
+            throw new CdpException($"Could not connect to the DevTools socket of target {target}: {ex.Message}");
+        }
+
+        var connection = new CdpConnection(target, socket);
+        connection._receiveLoop = connection.RunReceiveLoopAsync(connection._lifetime.Token);
+        return connection;
     }
 
     /// <summary>
@@ -216,7 +215,7 @@ public sealed class CdpConnection : ICdpConnection
         try
         {
             await _socket
-                .SendAsync(payload, WebSocketMessageType.Text, endOfMessage: true, cancellationToken)
+                .SendAsync(payload, WebSocketMessageType.Text, true, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
@@ -411,7 +410,6 @@ public sealed class CdpConnection : ICdpConnection
 
         var parameters = root.TryGetProperty("params", out var value) ? value.Clone() : default;
         foreach (var handler in handlers.GetInvocationList())
-        {
             try
             {
                 ((Action<string, JsonElement>)handler)(method, parameters);
@@ -420,16 +418,13 @@ public sealed class CdpConnection : ICdpConnection
             {
                 Log($"An event handler for '{method}' threw: {ex.Message}");
             }
-        }
     }
 
     private void FailPending(string message)
     {
         foreach (var requestId in _pending.Keys)
-        {
             if (_pending.TryRemove(requestId, out var pending))
                 pending.TrySetException(new CdpException(message));
-        }
     }
 
     private static byte[] BuildRequest(long id, string method, object? parameters)

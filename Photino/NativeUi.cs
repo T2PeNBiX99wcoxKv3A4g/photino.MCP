@@ -40,7 +40,10 @@ internal readonly record struct NativeRect(int Left, int Top, int Right, int Bot
 /// <summary>One top-level window: everything the desktop shows that is not inside the web page.</summary>
 /// <param name="Handle">The window handle, which the other tools accept indirectly through a name.</param>
 /// <param name="ProcessId">The process that owns the window.</param>
-/// <param name="ClassName">Its window class, which is how a menu (<c>#32768</c>) or a dialog (<c>#32770</c>) is recognised.</param>
+/// <param name="ClassName">
+///     Its window class, which is how a menu (<c>#32768</c>) or a dialog (<c>#32770</c>) is
+///     recognised.
+/// </param>
 /// <param name="Text">Its window text, which is the title for a normal window and empty for many helpers.</param>
 /// <param name="Visible">The value of <c>IsWindowVisible</c>; a tracked popup menu is visible, a hidden owner is not.</param>
 /// <param name="Bounds">The window rectangle in screen pixels.</param>
@@ -146,9 +149,7 @@ internal static class NativeWindows
                     handles.Add(handle);
             }
             else if (IsInteresting(Describe(handle, pid, processes), titleHint))
-            {
                 handles.Add(handle);
-            }
 
             return handles.Count < limit;
         }, 0);
@@ -186,7 +187,10 @@ internal static class NativeWindows
     internal static nint OwnerOf(nint window)
     {
         var thread = GetWindowThreadProcessId(window, out _);
-        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        var info = new GuiThreadInfo
+        {
+            Size = Marshal.SizeOf<GuiThreadInfo>()
+        };
 
         if (GetGUIThreadInfo(thread, ref info) && info.MenuOwner != 0)
             return info.MenuOwner;
@@ -273,9 +277,8 @@ internal static class NativeWindows
 
             do
             {
-                processes[(int)entry.ProcessId] = new ProcessRow((int)entry.ParentProcessId, entry.ExeFile);
-            }
-            while (Process32NextW(snapshot, ref entry));
+                processes[(int)entry.ProcessId] = new((int)entry.ParentProcessId, entry.ExeFile);
+            } while (Process32NextW(snapshot, ref entry));
 
             return processes;
         }
@@ -288,7 +291,10 @@ internal static class NativeWindows
     /// <summary>The process itself plus every descendant, or just the process when it is already gone.</summary>
     internal static HashSet<int> Tree(IReadOnlyDictionary<int, ProcessRow> processes, int root)
     {
-        var tree = new HashSet<int> { root };
+        var tree = new HashSet<int>
+        {
+            root
+        };
 
         // One pass per generation. The snapshot is a few hundred entries, so the repeated scan is cheaper
         // than building and maintaining a children index, and it cannot loop forever on a recycled pid.
@@ -311,7 +317,7 @@ internal static class NativeWindows
         info.IsPopupMenu
         || info.IsDialog
         || info.Handle == GetForegroundWindow()
-        || (titleHint is { Length: > 0 } hint && info.Text.Contains(hint, StringComparison.OrdinalIgnoreCase));
+        || titleHint is { Length: > 0 } hint && info.Text.Contains(hint, StringComparison.OrdinalIgnoreCase);
 
     private static NativeWindowInfo Describe(
         nint handle,
@@ -325,45 +331,6 @@ internal static class NativeWindows
             IsWindowVisible(handle),
             BoundsOf(handle),
             processes.TryGetValue(processId, out var row) && row.ExeFile.Length > 0 ? row.ExeFile : "?");
-
-    /// <summary>One row of the process snapshot.</summary>
-    /// <param name="Parent">The pid that created the process, which forms the tree the tools enumerate.</param>
-    /// <param name="ExeFile">The image name, such as <c>YetAnotherFileManager.exe</c>.</param>
-    internal readonly record struct ProcessRow(int Parent, string ExeFile);
-
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct ProcessEntry32
-    {
-        public uint Size;
-        public uint Usage;
-        public uint ProcessId;
-        public nint DefaultHeapId;
-        public uint ModuleId;
-        public uint ThreadCount;
-        public uint ParentProcessId;
-        public int PriorityClassBase;
-        public uint Flags;
-
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-        public string ExeFile;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct GuiThreadInfo
-    {
-        public int Size;
-        public uint Flags;
-        public nint Active;
-        public nint Focus;
-        public nint Capture;
-        public nint MenuOwner;
-        public nint MoveSize;
-        public nint Caret;
-        public UiaRect CaretRect;
-    }
-
-    private delegate bool EnumWindowsProc(nint window, nint parameter);
 
     // DllImport rather than LibraryImport throughout this project: the source generator emits unsafe
     // code and the project does not enable unsafe compilation.
@@ -416,6 +383,45 @@ internal static class NativeWindows
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseHandle(nint handle);
+
+    /// <summary>One row of the process snapshot.</summary>
+    /// <param name="Parent">The pid that created the process, which forms the tree the tools enumerate.</param>
+    /// <param name="ExeFile">The image name, such as <c>YetAnotherFileManager.exe</c>.</param>
+    internal readonly record struct ProcessRow(int Parent, string ExeFile);
+
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ProcessEntry32
+    {
+        public uint Size;
+        public uint Usage;
+        public uint ProcessId;
+        public nint DefaultHeapId;
+        public uint ModuleId;
+        public uint ThreadCount;
+        public uint ParentProcessId;
+        public int PriorityClassBase;
+        public uint Flags;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string ExeFile;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public int Size;
+        public uint Flags;
+        public nint Active;
+        public nint Focus;
+        public nint Capture;
+        public nint MenuOwner;
+        public nint MoveSize;
+        public nint Caret;
+        public UiaRect CaretRect;
+    }
+
+    private delegate bool EnumWindowsProc(nint window, nint parameter);
 }
 
 /// <summary>The control types this server can name, mapped both ways.</summary>
@@ -529,7 +535,8 @@ internal sealed class NativeControl(IUIAutomationElement element, NativeControlI
             if (Marshal.IsComObject(Element))
                 Marshal.FinalReleaseComObject(Element);
         }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or InvalidComObjectException)
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException
+                                              or InvalidComObjectException)
         {
             // A provider that already disappeared has nothing left to release.
         }
@@ -625,13 +632,11 @@ internal static class NativeAutomation
         var found = ScanWindow(window, name, null);
 
         if (found.Problem is not null)
-            return new NativeInvokeResult(false, "", found.Problem);
+            return new(false, "", found.Problem);
 
         if (found.Controls.Count == 0)
-        {
-            return new NativeInvokeResult(false, "",
+            return new(false, "",
                 $"UI Automation did not see an item named '{name}' in window 0x{window:X}.");
-        }
 
         try
         {
@@ -655,42 +660,34 @@ internal static class NativeAutomation
         var tried = new List<string>();
 
         if (TryPattern<IUIAutomationInvokePattern>(control.Element, InvokePatternId, out var invoke))
-        {
             try
             {
                 invoke.Invoke();
-                return new NativeInvokeResult(true, "UI Automation Invoke pattern",
+                return new(true, "UI Automation Invoke pattern",
                     "'" + control.Info.Name + "' was invoked through the UI Automation Invoke pattern.");
             }
             catch (COMException exception)
             {
                 tried.Add($"the Invoke pattern failed ({exception.HResult:X8}: {exception.Message})");
             }
-        }
         else
-        {
             tried.Add("it exposes no Invoke pattern");
-        }
 
         if (TryPattern<IUIAutomationLegacyAccessiblePattern>(control.Element, LegacyAccessiblePatternId, out var legacy))
-        {
             try
             {
                 legacy.DoDefaultAction();
-                return new NativeInvokeResult(true, "LegacyIAccessible.DoDefaultAction",
+                return new(true, "LegacyIAccessible.DoDefaultAction",
                     "'" + control.Info.Name + "' was invoked through LegacyIAccessible.DoDefaultAction.");
             }
             catch (COMException exception)
             {
                 tried.Add($"LegacyIAccessible.DoDefaultAction failed ({exception.HResult:X8}: {exception.Message})");
             }
-        }
         else
-        {
             tried.Add("it exposes no LegacyIAccessible pattern");
-        }
 
-        return new NativeInvokeResult(false, "",
+        return new(false, "",
             $"'{control.Info.Name}' could not be invoked: {string.Join("; ", tried)}. "
             + "Nothing was clicked, because a click at a guessed coordinate would move the real pointer.");
     }
@@ -705,19 +702,17 @@ internal static class NativeAutomation
             var type = Type.GetTypeFromCLSID(AutomationClassId);
 
             if (type is null)
-            {
-                return new NativeSearchResult([], 0, false,
+                return new([], 0, false,
                     "UI Automation is not available on this machine: the class CUIAutomation is not "
                     + "registered, which means the UI Automation core is missing from this Windows install.");
-            }
 
             automation = (IUIAutomation)Activator.CreateInstance(type)!;
         }
         catch (Exception exception) when (exception is COMException or InvalidCastException or NotSupportedException)
         {
-            return new NativeSearchResult([], 0, false,
+            return new([], 0, false,
                 "UI Automation could not be started: " + exception.Message
-                + ". Native dialogs and menus cannot be reached without it.");
+                                                       + ". Native dialogs and menus cannot be reached without it.");
         }
 
         var handles = windows ?? NativeWindows.Handles(query.ProcessId, query.TitleHint);
@@ -761,7 +756,7 @@ internal static class NativeAutomation
         }
         catch (Exception exception) when (exception is COMException or InvalidCastException)
         {
-            return new NativeSearchResult([], visited, truncated,
+            return new([], visited, truncated,
                 "UI Automation refused the search: " + exception.Message);
         }
         finally
@@ -769,7 +764,7 @@ internal static class NativeAutomation
             Release(automation);
         }
 
-        return new NativeSearchResult(matches, visited, truncated, null);
+        return new(matches, visited, truncated, null);
     }
 
     private static void Walk(
@@ -803,7 +798,7 @@ internal static class NativeAutomation
 
                 if (Matches(query, look))
                 {
-                    matches.Add(new NativeControl(element, Describe(element, look)));
+                    matches.Add(new(element, Describe(element, look)));
                     keep = true;
 
                     if (matches.Count >= 50)
@@ -839,7 +834,6 @@ internal static class NativeAutomation
                 }
 
                 for (var index = count - 1; index >= 0; index--)
-                {
                     try
                     {
                         stack.Push((children.GetElement(index), depth + 1));
@@ -848,7 +842,6 @@ internal static class NativeAutomation
                     {
                         // A child that vanished between the enumeration and the read is skipped.
                     }
-                }
 
                 Release(children);
             }
@@ -879,7 +872,7 @@ internal static class NativeAutomation
             return false;
 
         return query.Name is not { Length: > 0 } name
-            || look.Name.Contains(name, StringComparison.OrdinalIgnoreCase);
+               || look.Name.Contains(name, StringComparison.OrdinalIgnoreCase);
     }
 
     private static NativeControlInfo Describe(IUIAutomationElement element, (string Name, uint ControlType) look)
@@ -888,7 +881,7 @@ internal static class NativeAutomation
 
         try
         {
-            return new NativeControlInfo(
+            return new(
                 look.Name,
                 controlType,
                 element.CurrentClassName,
@@ -903,7 +896,7 @@ internal static class NativeAutomation
         {
             // The element went away between the search and the read. Its name and type are still true
             // enough to report, and a caller looking for that menu item will simply run the search again.
-            return new NativeControlInfo(look.Name, controlType, "", 0, default, false, true, false, false);
+            return new(look.Name, controlType, "", 0, default, false, true, false, false);
         }
     }
 
@@ -935,7 +928,8 @@ internal static class NativeAutomation
         {
             Marshal.FinalReleaseComObject(instance);
         }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or InvalidComObjectException)
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException
+                                              or InvalidComObjectException)
         {
             // Already released by the provider.
         }
@@ -961,8 +955,10 @@ internal sealed record NativeMenuItem(
 
 /// <summary>How an item of an open menu was activated, and everything that was tried.</summary>
 /// <param name="Ok">True when the route ran.</param>
-/// <param name="Closed">True when the menu window was gone afterwards, which is the only proof that the
-///     application accepted the choice and left <c>TrackPopupMenu</c>.</param>
+/// <param name="Closed">
+///     True when the menu window was gone afterwards, which is the only proof that the
+///     application accepted the choice and left <c>TrackPopupMenu</c>.
+/// </param>
 /// <param name="Route">The route that ran, empty when none did.</param>
 /// <param name="Detail">A sentence listing every route that was attempted.</param>
 internal sealed record NativeActivation(bool Ok, bool Closed, string Route, string Detail);
@@ -1042,7 +1038,7 @@ internal static class NativePopupMenu
             var length = GetMenuStringW(menu, (uint)position, label, label.Capacity, MfByPosition);
             var text = length > 0 ? label.ToString(0, Math.Min(length, label.Capacity - 1)) : "";
 
-            var separator = (state & MfSeparator) != 0 || (text.Length == 0 && GetMenuItemID(menu, position) == 0);
+            var separator = (state & MfSeparator) != 0 || text.Length == 0 && GetMenuItemID(menu, position) == 0;
 
             if (separator)
                 continue;
@@ -1056,7 +1052,7 @@ internal static class NativePopupMenu
                 text = text[..tab];
             }
 
-            items.Add(new NativeMenuItem(
+            items.Add(new(
                 position,
                 GetMenuItemID(menu, position),
                 text.Replace("&", "", StringComparison.Ordinal).Trim(),
@@ -1080,22 +1076,20 @@ internal static class NativePopupMenu
     internal static NativeActivation PostCommand(nint menuWindow, NativeMenuItem item)
     {
         if (item.CommandId == 0)
-            return new NativeActivation(false, false, "", "the row has no command id, so there is no WM_COMMAND to post");
+            return new(false, false, "", "the row has no command id, so there is no WM_COMMAND to post");
 
         var owner = NativeWindows.OwnerOf(menuWindow);
 
         if (owner == 0)
-            return new NativeActivation(false, false, "", "the menu window reported no owner to send WM_COMMAND to");
+            return new(false, false, "", "the menu window reported no owner to send WM_COMMAND to");
 
         if (!PostMessageW(owner, WmCommand, item.CommandId, 0))
-        {
-            return new NativeActivation(false, false, "",
+            return new(false, false, "",
                 $"posting WM_COMMAND to 0x{owner:X} failed (error {Marshal.GetLastWin32Error()})");
-        }
 
         var closed = WaitForClose(menuWindow, 600);
 
-        return new NativeActivation(true, closed, "WM_COMMAND",
+        return new(true, closed, "WM_COMMAND",
             $"posted WM_COMMAND {item.CommandId} to 0x{owner:X} "
             + $"(class '{NativeWindows.ClassNameOf(owner)}'"
             + (NativeWindows.TextOf(owner) is { Length: > 0 } title ? $", \"{title}\"" : "")
@@ -1127,7 +1121,7 @@ internal static class NativePopupMenu
 
         var closed = WaitForClose(menuWindow, 600);
 
-        return new NativeActivation(true, closed, "keyboard",
+        return new(true, closed, "keyboard",
             $"posted {steps} VK_DOWN then VK_RETURN to the menu window"
             + (closed ? "; the menu closed." : "; the menu is still open."));
     }

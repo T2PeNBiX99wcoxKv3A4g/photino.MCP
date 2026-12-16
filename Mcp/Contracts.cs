@@ -13,11 +13,17 @@ public sealed record ContentBlock
     public string? Data { get; init; }
     public string? MimeType { get; init; }
 
-    public static ContentBlock FromText(string text) => new() { Type = "text", Text = text };
+    public static ContentBlock FromText(string text) => new()
+    {
+        Type = "text",
+        Text = text
+    };
 
     public static ContentBlock FromImage(byte[] png, string mimeType = "image/png") => new()
     {
-        Type = "image", Data = Convert.ToBase64String(png), MimeType = mimeType
+        Type = "image",
+        Data = Convert.ToBase64String(png),
+        MimeType = mimeType
     };
 }
 

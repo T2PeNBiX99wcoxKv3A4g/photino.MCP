@@ -24,6 +24,12 @@ public static class DevToolsLocator
 {
     private const string LoopbackHost = "127.0.0.1";
 
+    private const uint Th32CsSnapProcess = 0x00000002;
+
+    private const int MaxPath = 260;
+
+    private const int MaxProcessDepth = 64;
+
     private static readonly string[] LoopbackHosts = [LoopbackHost, "[::1]"];
 
     /// <summary>
@@ -32,13 +38,10 @@ public static class DevToolsLocator
     /// </summary>
     private static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(2);
 
-    private static readonly HttpClient Http = new() { Timeout = HttpTimeout };
-
-    private const uint Th32CsSnapProcess = 0x00000002;
-
-    private const int MaxPath = 260;
-
-    private const int MaxProcessDepth = 64;
+    private static readonly HttpClient Http = new()
+    {
+        Timeout = HttpTimeout
+    };
 
     private static readonly nint InvalidHandleValue = -1;
 
@@ -69,7 +72,7 @@ public static class DevToolsLocator
             if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(socketUrl))
                 continue;
 
-            targets.Add(new CdpTarget(
+            targets.Add(new(
                 id,
                 ReadString(element, "type") ?? string.Empty,
                 ReadString(element, "title") ?? string.Empty,
@@ -146,10 +149,8 @@ public static class DevToolsLocator
             return null;
 
         foreach (var port in candidates)
-        {
             if (await IsDevToolsEndpointAsync(port, cancellationToken).ConfigureAwait(false))
                 return port;
-        }
 
         return candidates[0];
     }
@@ -236,16 +237,17 @@ public static class DevToolsLocator
     /// </summary>
     private static HashSet<int> ReadProcessTree(int rootProcessId)
     {
-        var tree = new HashSet<int> { rootProcessId };
+        var tree = new HashSet<int>
+        {
+            rootProcessId
+        };
         var parents = ReadParentProcessIds();
         if (parents.Count == 0)
             return tree;
 
         foreach (var processId in parents.Keys)
-        {
             if (IsDescendantOrSelf(parents, processId, rootProcessId))
                 tree.Add(processId);
-        }
 
         return tree;
     }
@@ -337,7 +339,10 @@ public static class DevToolsLocator
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                ArgumentList = { "-ano" }
+                ArgumentList =
+                {
+                    "-ano"
+                }
             });
 
             if (process is null)
@@ -490,6 +495,23 @@ public static class DevToolsLocator
     /// </summary>
     private static void Log(string message) => Trace.WriteLine($"[cdp] {message}");
 
+    // LibraryImport cannot marshal the fixed-size array inside PROCESSENTRY32, so the classic marshaller
+    // is the only option for this snapshot.
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern nint CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Ansi)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32First(nint hSnapshot, ref ProcessEntry32 lppe);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Ansi)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32Next(nint hSnapshot, ref ProcessEntry32 lppe);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(nint hObject);
+
     /// <summary>
     ///     The ANSI layout of <c>PROCESSENTRY32</c>. Only the parent PID is wanted, so the executable
     ///     name is kept as a placeholder that gives the struct its documented size.
@@ -510,21 +532,4 @@ public static class DevToolsLocator
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = MaxPath)]
         public byte[] szExeFile;
     }
-
-    // LibraryImport cannot marshal the fixed-size array inside PROCESSENTRY32, so the classic marshaller
-    // is the only option for this snapshot.
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern nint CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessId);
-
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Ansi)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool Process32First(nint hSnapshot, ref ProcessEntry32 lppe);
-
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Ansi)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool Process32Next(nint hSnapshot, ref ProcessEntry32 lppe);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CloseHandle(nint hObject);
 }

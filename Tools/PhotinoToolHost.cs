@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Photino.Mcp.Cdp;
 using Photino.Mcp.Input;
 using Photino.Mcp.Mcp;
 using Photino.Mcp.Photino;
@@ -17,6 +18,9 @@ namespace Photino.Mcp.Tools;
 public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
 {
     private readonly PhotinoSession _session = new();
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => _session.DisposeAsync();
 
     /// <inheritdoc />
     public IReadOnlyList<ToolDescriptor> GetTools() =>
@@ -73,7 +77,7 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
         {
             return ToolCallResult.Error(exception.Message);
         }
-        catch (Cdp.CdpException exception)
+        catch (CdpException exception)
         {
             return ToolCallResult.Error($"the browser refused the command: {exception.Message}");
         }
@@ -94,7 +98,8 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
         var lines = targets.Select(target =>
             $"{target.Id}  [{(target.IsPage ? "page" : target.Type)}]  '{target.Title}'  {Truncate(target.Url, 120)}");
 
-        return ToolCallResult.Text($"Targets on port {port}:{Environment.NewLine}{string.Join(Environment.NewLine, lines)}");
+        return ToolCallResult.Text(
+            $"Targets on port {port}:{Environment.NewLine}{string.Join(Environment.NewLine, lines)}");
     }
 
     private async Task<ToolCallResult> AttachAsync(JsonArgs args, CancellationToken cancellationToken)
@@ -106,9 +111,9 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
             cancellationToken);
 
         var text = $"Attached to {result.Target}{Environment.NewLine}"
-            + $"browser: {result.BrowserVersion ?? "unknown"}{Environment.NewLine}"
-            + $"page: {result.Health?.Href ?? "unknown"} (ready={result.Health?.ReadyState ?? "?"}, "
-            + $"elements={result.Health?.NodeCount ?? 0})";
+                   + $"browser: {result.BrowserVersion ?? "unknown"}{Environment.NewLine}"
+                   + $"page: {result.Health?.Href ?? "unknown"} (ready={result.Health?.ReadyState ?? "?"}, "
+                   + $"elements={result.Health?.NodeCount ?? 0})";
 
         if (result.Warning is { Length: > 0 } warning)
             text += $"{Environment.NewLine}{Environment.NewLine}WARNING: {warning}";
@@ -137,7 +142,8 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
 
         var attach = await _session.AttachAsync(actualPort, null, args.String("titleContains"), cancellationToken);
 
-        var text = $"Launched {Path.GetFileName(executable)} as process {processId}, DevTools port {actualPort}.{Environment.NewLine}"
+        var text =
+            $"Launched {Path.GetFileName(executable)} as process {processId}, DevTools port {actualPort}.{Environment.NewLine}"
             + $"Attached to {attach.Target}{Environment.NewLine}"
             + $"browser: {attach.BrowserVersion ?? "unknown"}{Environment.NewLine}"
             + $"page: {attach.Health?.Href ?? "unknown"} (ready={attach.Health?.ReadyState ?? "?"}, "
@@ -159,9 +165,11 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
         return ToolCallResult.Text(
             $"target: {_session.Target}{Environment.NewLine}"
             + $"browser: {_session.BrowserVersion ?? "unknown"}{Environment.NewLine}"
-            + $"process: {(_session.AttachedProcessId?.ToString() ?? "unknown")}{Environment.NewLine}"
+            + $"process: {_session.AttachedProcessId?.ToString() ?? "unknown"}{Environment.NewLine}"
             + $"page: {health?.Href ?? "unknown"} (ready={health?.ReadyState ?? "?"}, elements={health?.NodeCount ?? 0})"
-            + (health?.IsErrorPage == true ? $"{Environment.NewLine}WARNING: the target shows a browser error page." : ""));
+            + (health?.IsErrorPage == true
+                ? $"{Environment.NewLine}WARNING: the target shows a browser error page."
+                : ""));
     }
 
     private async Task<ToolCallResult> DetachAsync(CancellationToken cancellationToken)
@@ -211,12 +219,16 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
     private async Task<ToolCallResult> MouseDragAsync(JsonArgs args, CancellationToken cancellationToken)
     {
         var from = args.Point("from")
-            ?? (args.Has("x1") ? new ScreenPoint(args.RequiredNumber("x1"), args.RequiredNumber("y1")) : (ScreenPoint?)null)
-            ?? throw new ToolException("'from' is required, as { \"x\": 10, \"y\": 20 }.");
+                   ?? (args.Has("x1")
+                       ? new ScreenPoint(args.RequiredNumber("x1"), args.RequiredNumber("y1"))
+                       : (ScreenPoint?)null)
+                   ?? throw new ToolException("'from' is required, as { \"x\": 10, \"y\": 20 }.");
 
         var to = args.Point("to")
-            ?? (args.Has("x2") ? new ScreenPoint(args.RequiredNumber("x2"), args.RequiredNumber("y2")) : (ScreenPoint?)null)
-            ?? throw new ToolException("'to' is required, as { \"x\": 10, \"y\": 20 }.");
+                 ?? (args.Has("x2")
+                     ? new ScreenPoint(args.RequiredNumber("x2"), args.RequiredNumber("y2"))
+                     : (ScreenPoint?)null)
+                 ?? throw new ToolException("'to' is required, as { \"x\": 10, \"y\": 20 }.");
 
         var button = args.Button("button");
         var steps = Math.Max(1, args.Integer("steps", 8));
@@ -286,7 +298,7 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
         }, cancellationToken);
 
         var base64 = result.GetProperty("data").GetString()
-            ?? throw new Cdp.CdpException("the screenshot reply carried no data.");
+                     ?? throw new CdpException("the screenshot reply carried no data.");
 
         var bytes = Convert.FromBase64String(base64);
 
@@ -342,39 +354,39 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
     private async Task<LocatedElement> LocateAsync(string selector, CancellationToken cancellationToken)
     {
         var script = $$"""
-            (() => {
-                const element = document.querySelector({{JsonSerializer.Serialize(selector)}});
-                if (!element) return JSON.stringify({ found: false, selector: {{JsonSerializer.Serialize(selector)}} });
-                element.scrollIntoView({ block: 'center', inline: 'center' });
-                const rect = element.getBoundingClientRect();
-                const x = rect.left + rect.width / 2;
-                const y = rect.top + rect.height / 2;
-                const top = document.elementFromPoint(x, y);
-                const covers = top && top !== element && !element.contains(top) && !top.contains(element)
-                    ? (top.id ? '#' + top.id : top.tagName.toLowerCase())
-                    : '';
-                return JSON.stringify({
-                    found: true,
-                    selector: {{JsonSerializer.Serialize(selector)}},
-                    tag: element.tagName.toLowerCase(),
-                    text: (element.innerText || element.textContent || '').trim().slice(0, 80),
-                    x: rect.left, y: rect.top, width: rect.width, height: rect.height,
-                    centerX: x, centerY: y,
-                    coveredBy: covers
-                });
-            })()
-            """;
+                       (() => {
+                           const element = document.querySelector({{JsonSerializer.Serialize(selector)}});
+                           if (!element) return JSON.stringify({ found: false, selector: {{JsonSerializer.Serialize(selector)}} });
+                           element.scrollIntoView({ block: 'center', inline: 'center' });
+                           const rect = element.getBoundingClientRect();
+                           const x = rect.left + rect.width / 2;
+                           const y = rect.top + rect.height / 2;
+                           const top = document.elementFromPoint(x, y);
+                           const covers = top && top !== element && !element.contains(top) && !top.contains(element)
+                               ? (top.id ? '#' + top.id : top.tagName.toLowerCase())
+                               : '';
+                           return JSON.stringify({
+                               found: true,
+                               selector: {{JsonSerializer.Serialize(selector)}},
+                               tag: element.tagName.toLowerCase(),
+                               text: (element.innerText || element.textContent || '').trim().slice(0, 80),
+                               x: rect.left, y: rect.top, width: rect.width, height: rect.height,
+                               centerX: x, centerY: y,
+                               coveredBy: covers
+                           });
+                       })()
+                       """;
 
         var json = await _session.EvaluateTextAsync(script, cancellationToken)
-            ?? throw new Cdp.CdpException("the page answered nothing for that selector.");
+                   ?? throw new CdpException("the page answered nothing for that selector.");
 
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
 
         if (!root.TryGetProperty("found", out var found) || found.ValueKind != JsonValueKind.True)
-            return new LocatedElement(selector, false, "", "", 0, 0, 0, 0, "", json);
+            return new(selector, false, "", "", 0, 0, 0, 0, "", json);
 
-        return new LocatedElement(
+        return new(
             selector,
             true,
             root.GetProperty("tag").GetString() ?? "",
@@ -385,21 +397,6 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
             root.GetProperty("centerY").GetDouble(),
             root.TryGetProperty("coveredBy", out var cover) ? cover.GetString() ?? "" : "",
             json);
-    }
-
-    private readonly record struct LocatedElement(
-        string Selector,
-        bool Found,
-        string Tag,
-        string Text,
-        double X,
-        double Y,
-        double CenterX,
-        double CenterY,
-        string CoveredBy,
-        string Json)
-    {
-        public string ToJson() => Json;
     }
 
     private static ToolCallResult AbiProbeTool(JsonArgs args)
@@ -419,7 +416,7 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
             return point;
 
         if (args.Has("x") && args.Has("y"))
-            return new ScreenPoint(args.RequiredNumber("x"), args.RequiredNumber("y"));
+            return new(args.RequiredNumber("x"), args.RequiredNumber("y"));
 
         throw new ToolException("a position is required: pass 'x' and 'y', or 'point': { \"x\": 1, \"y\": 2 }.");
     }
@@ -435,6 +432,18 @@ public sealed partial class PhotinoToolHost : IMcpToolHost, IAsyncDisposable
     private static string Truncate(string value, int length) =>
         value.Length <= length ? value : value[..length] + "...";
 
-    /// <inheritdoc />
-    public ValueTask DisposeAsync() => _session.DisposeAsync();
+    private readonly record struct LocatedElement(
+        string Selector,
+        bool Found,
+        string Tag,
+        string Text,
+        double X,
+        double Y,
+        double CenterX,
+        double CenterY,
+        string CoveredBy,
+        string Json)
+    {
+        public string ToJson() => Json;
+    }
 }
